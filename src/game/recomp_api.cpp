@@ -1,3 +1,4 @@
+#include <algorithm>
 #include <cmath>
 
 #include "recomp.h"
@@ -87,11 +88,31 @@ extern "C" void recomp_get_window_resolution(uint8_t* rdram, recomp_context* ctx
     MEM_W(0, height_out) = (u32)height;
 }
 
+// With stereoscopic 3D, RT64 draws each eye at its own shape: half the window's width with SbS (Full), at most 16:9
+// with the other modes. The game's widescreen code (the aspect ratio and the HUD's bounds) has to lay out for that
+// shape, not the whole window's, or pieces anchored to a side land outside what the eye shows.
+static void get_eye_window_size(int &width, int &height) {
+    recompui::get_window_size(width, height);
+    if (width <= 0 || height <= 0) {
+        return;
+    }
+    switch (dk64::get_stereo_mode()) {
+        case dk64::StereoMode::Off:
+            break;
+        case dk64::StereoMode::SideBySideFull:
+            width /= 2;
+            break;
+        default:
+            width = std::min(width, (height * 16) / 9);
+            break;
+    }
+}
+
 extern "C" void recomp_get_target_aspect_ratio(uint8_t* rdram, recomp_context* ctx) {
     ultramodern::renderer::GraphicsConfig graphics_config = ultramodern::renderer::get_graphics_config();
     float original = _arg<0, float>(rdram, ctx);
     int width, height;
-    recompui::get_window_size(width, height);
+    get_eye_window_size(width, height);
 
     switch (graphics_config.ar_option) {
         case ultramodern::renderer::AspectRatio::Original:
@@ -274,7 +295,7 @@ extern "C" void recomp_get_mp_enabled(uint8_t* rdram, recomp_context* ctx) {
 extern "C" void recomp_get_ui_bounds(uint8_t* rdram, recomp_context* ctx) {
     ultramodern::renderer::GraphicsConfig graphics_config = ultramodern::renderer::get_graphics_config();
     int width, height;
-    recompui::get_window_size(width, height);
+    get_eye_window_size(width, height);
     switch (graphics_config.ar_option) {
         case ultramodern::renderer::AspectRatio::Original:
         default:
@@ -297,7 +318,7 @@ extern "C" void recomp_get_ui_bounds(uint8_t* rdram, recomp_context* ctx) {
 extern "C" void recomp_get_ui_pillar(uint8_t* rdram, recomp_context* ctx) {
     ultramodern::renderer::GraphicsConfig graphics_config = ultramodern::renderer::get_graphics_config();
     int width, height, delta;
-    recompui::get_window_size(width, height);
+    get_eye_window_size(width, height);
     switch (graphics_config.ar_option) {
         case ultramodern::renderer::AspectRatio::Original:
         default:
