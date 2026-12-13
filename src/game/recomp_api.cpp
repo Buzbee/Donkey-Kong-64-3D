@@ -340,6 +340,9 @@ extern "C" void recomp_get_ui_pillar(uint8_t* rdram, recomp_context* ctx) {
         case ultramodern::renderer::HUDRatioMode::Clamp16x9:
             delta = (width - 426) / 2;
             break;
+        case ultramodern::renderer::HUDRatioMode::Clamp16x10:
+            delta = (width - 384) / 2;
+            break;
         case ultramodern::renderer::HUDRatioMode::Full:
             delta = 0;
             break;

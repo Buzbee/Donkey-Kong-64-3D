@@ -59,7 +59,7 @@ if (RECOMP_FLATPAK)
     add_compile_definitions(RECOMP_FLATPAK)
 endif()
 
-# The stereo options this port adds over the pinned rt64 and RecompFrontend (stereo-patches/README.md). They are applied
+# The stereo options (and the 16:10 HUD placement) this port adds over the pinned rt64, RecompFrontend and N64ModernRuntime (stereo-patches/README.md). They are applied
 # here, once: a submodule that already has one is left alone, and one the patch does not fit is an error rather than a
 # build without the options.
 find_package(Git REQUIRED)
@@ -82,6 +82,7 @@ function(apply_stereo_patch repo_dir patch_file)
 endfunction()
 apply_stereo_patch(${CMAKE_SOURCE_DIR}/lib/rt64 ${CMAKE_SOURCE_DIR}/stereo-patches/rt64_stereo_extras.patch)
 apply_stereo_patch(${CMAKE_SOURCE_DIR}/lib/RecompFrontend ${CMAKE_SOURCE_DIR}/stereo-patches/RecompFrontend_stereo_extras.patch)
+apply_stereo_patch(${CMAKE_SOURCE_DIR}/lib/N64ModernRuntime ${CMAKE_SOURCE_DIR}/stereo-patches/N64ModernRuntime_hud_16x10.patch)
 
 # LeiaSR SDK — Windows-only, used by rt64's DX12 path for stereo weaving.
 # Vendored through the bo3b/SR-lib submodule, whose CMakeLists locates the

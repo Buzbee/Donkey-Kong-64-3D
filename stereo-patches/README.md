@@ -1,6 +1,6 @@
 # Stereo patches
 
-Patches over two submodules, applied by `CMakeLists.txt` when it configures (`apply_stereo_patch`). A submodule that
+Patches over three submodules, applied by `CMakeLists.txt` when it configures (`apply_stereo_patch`). A submodule that
 already has one is left alone; one it does not fit stops the configure with the reason. Each is made with `git diff` at
 the commit this repository pins.
 
@@ -26,6 +26,12 @@ the commit this repository pins.
     was drawn in mono whatever the 3D mode;
   * a choice list wraps onto further lines (`Radio` is `flex-wrap: wrap`, held to the row's width in the config page): the
     3D mode list has eleven choices.
+
+* `RecompFrontend_stereo_extras.patch` also adds the HUD Placement choice 16:10 (`HUDRatioMode::Clamp16x10`: the
+  settings list, and RT64's manual HUD aspect of 16:10), for the 1920x1200 eyes of full-SbS glasses; the game's own HUD
+  bounds (`recomp_get_ui_pillar`) take the same choice.
+* `N64ModernRuntime_hud_16x10.patch` over `lib/N64ModernRuntime` (the Killklli fork): the `Clamp16x10` value of
+  `HUDRatioMode`, appended after `Full` so saved values keep their meaning, and its name in the config file.
 
 These are the Banjo-Kazooie port's patches (BanjoRecomp3D) moved onto this game's RT64 and RecompFrontend, which are
 newer than Banjo's: three hunks needed merging by hand (the `stereoGamma` field, the per-eye aspect rule beside the

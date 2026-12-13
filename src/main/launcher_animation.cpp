@@ -1,3 +1,4 @@
+#include <algorithm>
 #include "donk_launcher.h"
 #include <atomic>
 #include <cstdio> 
@@ -147,7 +148,7 @@ AnimatedSvg create_animated_svg(recompui::ContextId context, recompui::Element *
     return animated_svg;
 }
 
-void update_animated_svg(AnimatedSvg &animated_svg, float delta_time, float bg_width, float bg_height) {
+void update_animated_svg(AnimatedSvg &animated_svg, float delta_time, float bg_width, float bg_height, float extra_x = 0.0f) {
     float position_x = 0.0f, position_y = 0.0f;
     float scale_x = 1.0f, scale_y = 1.0f;
     float rotation_degrees = 0.0f;
@@ -156,7 +157,7 @@ void update_animated_svg(AnimatedSvg &animated_svg, float delta_time, float bg_w
     calculate_2d_from_keyframes(animated_svg.scale_keyframes, animated_svg.scale_animation, delta_time, scale_x, scale_y);
     calculate_rot_from_keyframes(animated_svg.rotation_keyframes, animated_svg.rotation_animation, delta_time, rotation_degrees);
     calculate_rot_from_keyframes(animated_svg.opacity_keyframes, animated_svg.opacity_animation, delta_time, opacity);
-    animated_svg.svg->set_translate_2D(position_x + bg_width / 2.0f - animated_svg.width / 2.0f, position_y + bg_height / 2.0f - animated_svg.height / 2.0f);
+    animated_svg.svg->set_translate_2D(position_x + extra_x + bg_width / 2.0f - animated_svg.width / 2.0f, position_y + bg_height / 2.0f - animated_svg.height / 2.0f);
     animated_svg.svg->set_scale_2D(scale_x, scale_y);
     animated_svg.svg->set_rotation(rotation_degrees);
     animated_svg.svg->set_opacity(opacity);
@@ -403,7 +404,13 @@ void dk64::launcher_animation_update(recompui::LauncherMenu *menu) {
     for (size_t i = 0; i < launcher_context.cloud_svgs.size(); i++) {
         update_animated_svg(launcher_context.cloud_svgs[i], delta_time, bg_width, bg_height);
     }
-    update_animated_svg(launcher_context.isles_svg, delta_time, bg_width, bg_height);
+    // The isles are centred in the background and drawn at half size, so the left end of the artwork lies
+    // (bg_width / 2 - 917) dp from the edge: 43 dp at 1920 dp wide, off screen when the background is narrower
+    // (a 16:10 or 4:3 window). Slide them right to keep that margin.
+    constexpr float isles_left_margin = 43.0f;
+    constexpr float isles_left_offset = 917.0f;
+    const float isles_extra_x = std::max(0.0f, isles_left_margin - (bg_width / 2.0f - isles_left_offset));
+    update_animated_svg(launcher_context.isles_svg, delta_time, bg_width, bg_height, isles_extra_x);
     update_animated_svg(launcher_context.logo_64_svg, delta_time, bg_width, bg_height);
     update_animated_svg(launcher_context.logo_k_svg, delta_time, bg_width, bg_height);
     update_animated_svg(launcher_context.logo_d_svg, delta_time, bg_width, bg_height);

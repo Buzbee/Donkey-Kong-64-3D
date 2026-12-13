@@ -150,6 +150,27 @@ index 86428c9..82416dc 100644
      radio->set_focus_callback([this](bool active) {
          if (active) {
              this->on_hover(this->option_id);
+diff --git a/recompui/src/config/ui_config_tab_graphics.cpp b/recompui/src/config/ui_config_tab_graphics.cpp
+index fbf3cf2..1f32941 100644
+--- a/recompui/src/config/ui_config_tab_graphics.cpp
++++ b/recompui/src/config/ui_config_tab_graphics.cpp
+@@ -85,6 +85,7 @@ namespace recompui {
+         static EnumOptionVector hud_ratio_mode_options = {
+             {ultramodern::renderer::HUDRatioMode::Original, "Original"},
+             {ultramodern::renderer::HUDRatioMode::Clamp16x9, "Clamp16x9", "16:9"},
++            {ultramodern::renderer::HUDRatioMode::Clamp16x10, "Clamp16x10", "16:10"},
+             {ultramodern::renderer::HUDRatioMode::Full, "Expand"},
+         };
+ 
+@@ -325,7 +326,7 @@ namespace recompui {
+                 "Adjusts the placement of HUD elements to fit the selected aspect ratio. <recomp-color primary>Expand</recomp-color> will use the aspect ratio of the game's output window."
+                 "<br />"
+                 "<br />"
+-                "<recomp-color primary>Note: Stereoscopic 3D requires 16:9.</recomp-color>",
++                "<recomp-color primary>Note: With stereoscopic 3D the HUD is placed for each eye's shape: use 16:9, 16:10 (for 1920x1200 eyes) or Expand.</recomp-color>",
+                 hud_ratio_mode_options,
+                 ultramodern::renderer::HUDRatioMode::Clamp16x9
+             );
 diff --git a/recompui/src/elements/ui_radio.cpp b/recompui/src/elements/ui_radio.cpp
 index 7e5c18d..e705b52 100644
 --- a/recompui/src/elements/ui_radio.cpp
@@ -196,7 +217,7 @@ index 3fe8e04..445c545 100644
          virtual void set_nav_none(NavDirection dir);
          virtual void set_nav(NavDirection dir, Element* element);
 diff --git a/recompui/src/renderer/rt64_render_context.cpp b/recompui/src/renderer/rt64_render_context.cpp
-index 1248389..a2515af 100644
+index 1248389..c00517b 100644
 --- a/recompui/src/renderer/rt64_render_context.cpp
 +++ b/recompui/src/renderer/rt64_render_context.cpp
 @@ -65,6 +65,7 @@ static std::atomic<uint64_t> stereo_config_packed{0};
@@ -207,7 +228,18 @@ index 1248389..a2515af 100644
  // Initialised with ghostContrast = 100 (the no-op) rather than an all-zero
  // word: a zero contrast field would decode as a full squeeze to mid-grey if
  // anything read this before the host pushed its first configuration.
-@@ -440,6 +441,7 @@ static void apply_pending_stereo_config(RT64::Application *app) {
+@@ -217,6 +218,10 @@ void set_application_user_config(RT64::Application* application, const ultramode
+             application->userConfig.extAspectRatio = RT64::UserConfiguration::AspectRatio::Manual;
+             application->userConfig.extAspectTarget = 16.0/9.0;
+             break;
++        case ultramodern::renderer::HUDRatioMode::Clamp16x10:
++            application->userConfig.extAspectRatio = RT64::UserConfiguration::AspectRatio::Manual;
++            application->userConfig.extAspectTarget = 16.0/10.0;
++            break;
+         case ultramodern::renderer::HUDRatioMode::Full:
+             application->userConfig.extAspectRatio = RT64::UserConfiguration::AspectRatio::Expand;
+             break;
+@@ -440,6 +445,7 @@ static void apply_pending_stereo_config(RT64::Application *app) {
      app->userConfig.stereoHudDepth = hudDepth;
      app->userConfig.stereoGhostContrast = (autoPacked >> 9) & 0xFFu;
      app->userConfig.stereoGhostBlackFloor = (autoPacked >> 17) & 0xFFu;
@@ -215,7 +247,7 @@ index 1248389..a2515af 100644
      app->userConfig.stereoAutoConvergence = autoConvergence ? 1u : 0u;
      app->userConfig.stereoConvergenceManual = convergence;
      // The packed slot is 8 unsigned bits and the comfort target is signed, so it
-@@ -477,6 +479,11 @@ void renderer::RT64Context::send_dummy_workload(uint32_t fb_address) {
+@@ -477,6 +483,11 @@ void renderer::RT64Context::send_dummy_workload(uint32_t fb_address) {
  
  void renderer::RT64Context::update_screen() {
      check_refresh_rate_changes();
@@ -227,7 +259,7 @@ index 1248389..a2515af 100644
      app->updateScreen();
  }
  
-@@ -626,7 +633,7 @@ bool renderer::RT64HighPrecisionFBEnabled() {
+@@ -626,7 +637,7 @@ bool renderer::RT64HighPrecisionFBEnabled() {
      return high_precision_fb_enabled;
  }
  
@@ -236,7 +268,7 @@ index 1248389..a2515af 100644
      separation = std::clamp<uint32_t>(separation, 0, 50);
      // Hundredths of a convergence slider unit: 10 = 0.1, 2000 = 20.
      //
-@@ -639,9 +646,10 @@ void renderer::set_stereo_config(RT64::UserConfiguration::StereoMode mode, uint3
+@@ -639,9 +650,10 @@ void renderer::set_stereo_config(RT64::UserConfiguration::StereoMode mode, uint3
      autoConvergenceScale = std::clamp<uint32_t>(autoConvergenceScale, 0, 100);
      ghostContrast = std::clamp<uint32_t>(ghostContrast, 0, 100);
      ghostBlackFloor = std::clamp<uint32_t>(ghostBlackFloor, 0, 100);
