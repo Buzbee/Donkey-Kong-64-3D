@@ -77,7 +77,7 @@ index 7184168..0216b13 100644
  
      struct ConfigurationJSON {
 diff --git a/src/hle/rt64_present_queue.cpp b/src/hle/rt64_present_queue.cpp
-index 32c7b24..338a2f9 100644
+index 32c7b24..87dd3aa 100644
 --- a/src/hle/rt64_present_queue.cpp
 +++ b/src/hle/rt64_present_queue.cpp
 @@ -7,6 +7,8 @@
@@ -89,7 +89,7 @@ index 32c7b24..338a2f9 100644
  #include "rt64_workload_queue.h"
  
  #ifdef LEIASR_SUPPORTED
-@@ -14,6 +16,11 @@
+@@ -14,6 +16,17 @@
  #endif
  
  namespace RT64 {
@@ -98,10 +98,16 @@ index 32c7b24..338a2f9 100644
 +    // sits 20 px (at 1080p) from where it would be, between the eyes.
 +    static constexpr float kUIDepthPerSeparation = 5.0f;
 +
++    // The separation fraction for a slider value, as the projection processor works it out
++    // (slider * SeparationPerSlider, where SeparationPerSlider is 0.10 / 50 there): keep the two in step.
++    static float stereoSeparationFraction(uint32_t separationSlider) {
++        return static_cast<float>(separationSlider) * (0.10f / 50.0f);
++    }
++
      // PresentQueue
  
      PresentQueue::PresentQueue() {
-@@ -448,6 +455,7 @@ namespace RT64 {
+@@ -448,6 +461,7 @@ namespace RT64 {
                          const auto &stereoCfg = ext.sharedResources->userConfig;
                          stereoParams.ghostContrast = float(stereoCfg.stereoGhostContrast) / 100.0f;
                          stereoParams.ghostBlackFloor = float(stereoCfg.stereoGhostBlackFloor) / 100.0f;
@@ -109,7 +115,7 @@ index 32c7b24..338a2f9 100644
  
  #                   ifdef LEIASR_SUPPORTED
                          // LeiaSR weaving requires D3D12 and the SR Platform
-@@ -664,19 +672,45 @@ namespace RT64 {
+@@ -664,19 +678,45 @@ namespace RT64 {
  #               endif
                      if (skipUIOverlay) {
                          // UI already composed via the weaver above.
@@ -157,7 +163,7 @@ index 32c7b24..338a2f9 100644
                              stereoUITextureWidth = uiWidth;
                              stereoUITextureHeight = uiHeight;
                          }
-@@ -690,19 +724,36 @@ namespace RT64 {
+@@ -690,19 +730,36 @@ namespace RT64 {
                          commandList->setFramebuffer(stereoUIFramebuffer.get());
                          commandList->clearColor(0, RenderColor(0.0f, 0.0f, 0.0f, 0.0f));
  
@@ -195,7 +201,7 @@ index 32c7b24..338a2f9 100644
                          overlayParams.swapChain = ext.swapChain;
                          overlayParams.shaderLibrary = ext.shaderLibrary;
                          overlayParams.textureFormat = RenderFormat::B8G8R8A8_UNORM;
-@@ -718,9 +769,12 @@ namespace RT64 {
+@@ -718,9 +775,12 @@ namespace RT64 {
                          // StereoRenderer on why both layers get it.
                          overlayParams.ghostContrast = float(ext.sharedResources->userConfig.stereoGhostContrast) / 100.0f;
                          overlayParams.ghostBlackFloor = float(ext.sharedResources->userConfig.stereoGhostBlackFloor) / 100.0f;
