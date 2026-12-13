@@ -1,0 +1,522 @@
+diff --git a/src/common/rt64_user_configuration.cpp b/src/common/rt64_user_configuration.cpp
+index 6c09e48..44d1734 100644
+--- a/src/common/rt64_user_configuration.cpp
++++ b/src/common/rt64_user_configuration.cpp
+@@ -35,6 +35,7 @@ namespace RT64 {
+         j["stereoHudDepth"] = cfg.stereoHudDepth;
+         j["stereoGhostContrast"] = cfg.stereoGhostContrast;
+         j["stereoGhostBlackFloor"] = cfg.stereoGhostBlackFloor;
++        j["stereoGamma"] = cfg.stereoGamma;
+     }
+ 
+     void from_json(const json &j, UserConfiguration &cfg) {
+@@ -64,6 +65,7 @@ namespace RT64 {
+         cfg.stereoHudDepth = j.value("stereoHudDepth", defaultCfg.stereoHudDepth);
+         cfg.stereoGhostContrast = j.value("stereoGhostContrast", defaultCfg.stereoGhostContrast);
+         cfg.stereoGhostBlackFloor = j.value("stereoGhostBlackFloor", defaultCfg.stereoGhostBlackFloor);
++        cfg.stereoGamma = j.value("stereoGamma", defaultCfg.stereoGamma);
+     }
+ 
+     template <typename T>
+@@ -101,6 +103,7 @@ namespace RT64 {
+         stereoHudDepth = 35;
+         stereoGhostContrast = 100;
+         stereoGhostBlackFloor = 0;
++        stereoGamma = 100;
+         stereoAutoConvergence = 0;
+         stereoConvergenceManual = 2000;
+         stereoComfortTarget = 5;
+@@ -131,6 +134,7 @@ namespace RT64 {
+         stereoComfortTarget = std::clamp<int32_t>(stereoComfortTarget, -50, 60);
+         stereoSceneLowConvergence = (stereoSceneLowConvergence != 0) ? 1 : 0;
+         stereoSceneFirstPerson = (stereoSceneFirstPerson != 0) ? 1 : 0;
++        stereoGamma = std::clamp<uint32_t>(stereoGamma, 100, 200);
+         resolutionMultiplier = std::clamp<double>(resolutionMultiplier, 0.0f, ResolutionMultiplierLimit);
+         downsampleMultiplier = std::clamp<int>(downsampleMultiplier, 1, ResolutionMultiplierLimit);
+         aspectTarget = std::clamp<double>(aspectTarget, 0.1f, 100.0f);
+diff --git a/src/common/rt64_user_configuration.h b/src/common/rt64_user_configuration.h
+index 7184168..0216b13 100644
+--- a/src/common/rt64_user_configuration.h
++++ b/src/common/rt64_user_configuration.h
+@@ -92,6 +92,14 @@ namespace RT64 {
+             Checkerboard,
+             Anaglyph,
+             LeiaSR,
++            // Side by side with the eyes swapped, for cross-eye (X-view) free viewing.
++            CrossEye,
++            // Side by side with each eye kept at its true aspect (no horizontal squeeze): the
++            // frame is as wide as two eyes, so a 32:9 window fills; a narrower one gets bars.
++            SideBySideFull,
++            // Row interlaced with the eyes swapped (the left eye on the odd lines), for passive displays whose
++            // polarizer lines run the other way round.
++            RowInterlacedReversed,
+             OptionCount
+         };
+ 
+@@ -145,6 +153,10 @@ namespace RT64 {
+         // math entirely when they're both there.
+         uint32_t stereoGhostContrast;
+         uint32_t stereoGhostBlackFloor;
++        // The brightness lift the stereo modes present with, to make up for the
++        // light 3D glasses take away: the image goes out as in^(1/gamma).
++        //   stereoGamma: 100..200 (gamma times 100). 100 = off.
++        uint32_t stereoGamma;
+         // Non-zero while the user's Auto Convergence toggle is on. Pushed from
+         // the host each frame rather than serialised: the saved state lives in
+         // the game's own config, and this is only the renderer's copy of it.
+@@ -251,7 +263,10 @@ namespace RT64 {
+         { UserConfiguration::StereoMode::ColumnInterlaced, "ColumnInterlaced" },
+         { UserConfiguration::StereoMode::Checkerboard, "Checkerboard" },
+         { UserConfiguration::StereoMode::Anaglyph, "Anaglyph" },
+-        { UserConfiguration::StereoMode::LeiaSR, "LeiaSR" }
++        { UserConfiguration::StereoMode::LeiaSR, "LeiaSR" },
++        { UserConfiguration::StereoMode::CrossEye, "CrossEye" },
++        { UserConfiguration::StereoMode::SideBySideFull, "SideBySideFull" },
++        { UserConfiguration::StereoMode::RowInterlacedReversed, "RowInterlacedReversed" }
+     });
+ 
+     struct ConfigurationJSON {
+diff --git a/src/hle/rt64_present_queue.cpp b/src/hle/rt64_present_queue.cpp
+index 32c7b24..338a2f9 100644
+--- a/src/hle/rt64_present_queue.cpp
++++ b/src/hle/rt64_present_queue.cpp
+@@ -7,6 +7,8 @@
+ #include "common/rt64_thread.h"
+ #include "rhi/rt64_render_hooks.h"
+ 
++#include <algorithm>
++
+ #include "rt64_workload_queue.h"
+ 
+ #ifdef LEIASR_SUPPORTED
+@@ -14,6 +16,11 @@
+ #endif
+ 
+ namespace RT64 {
++    // The pixels an eye's UI picture shifts per pixel of a layer's depth, per unit of the separation
++    // fraction (the default separation of 0.02 gives 0.1): a layer 100 dp in front of the screen then
++    // sits 20 px (at 1080p) from where it would be, between the eyes.
++    static constexpr float kUIDepthPerSeparation = 5.0f;
++
+     // PresentQueue
+ 
+     PresentQueue::PresentQueue() {
+@@ -448,6 +455,7 @@ namespace RT64 {
+                         const auto &stereoCfg = ext.sharedResources->userConfig;
+                         stereoParams.ghostContrast = float(stereoCfg.stereoGhostContrast) / 100.0f;
+                         stereoParams.ghostBlackFloor = float(stereoCfg.stereoGhostBlackFloor) / 100.0f;
++                        stereoParams.stereoGamma = float(stereoCfg.stereoGamma) / 100.0f;
+ 
+ #                   ifdef LEIASR_SUPPORTED
+                         // LeiaSR weaving requires D3D12 and the SR Platform
+@@ -664,19 +672,45 @@ namespace RT64 {
+ #               endif
+                     if (skipUIOverlay) {
+                         // UI already composed via the weaver above.
++                        SetRenderHookUILayout(RenderHookUILayout::Whole);
++                        SetRenderHookUIEye(RenderHookUIEye::Mono, 0.0f);
+                     }
+                     else if (stereoModeHook != UserConfiguration::StereoMode::Off) {
+                         // Render the Configuration GUI into an off-screen texture
+                         // then alpha-blend it over the already-composed stereo
+                         // image, mirrored per eye. The off-screen target is sized
+                         // to the swap chain so the UI renders at its native scale.
+-                        const uint32_t uiWidth = ext.swapChain->getWidth();
++                        // Full side by side: the UI is laid out at half the window's width and shown as it is
++                        // in each half (the UI's own layout follows this target's size).
++                        const bool uiFullSideBySide = (stereoModeHook == UserConfiguration::StereoMode::SideBySideFull);
++                        const uint32_t uiWidth = uiFullSideBySide ? std::max<uint32_t>(ext.swapChain->getWidth() / 2, 1) : ext.swapChain->getWidth();
+                         const uint32_t uiHeight = ext.swapChain->getHeight();
+-                        if ((stereoUITexture == nullptr) || (stereoUITextureWidth != uiWidth) || (stereoUITextureHeight != uiHeight)) {
++                        // Tell the UI how it is shown, so it can map the mouse back to its own space.
++                        switch (stereoModeHook) {
++                        case UserConfiguration::StereoMode::SideBySide:
++                        case UserConfiguration::StereoMode::CrossEye:
++                            SetRenderHookUILayout(RenderHookUILayout::SideBySide);
++                            break;
++                        case UserConfiguration::StereoMode::TopAndBottom:
++                            SetRenderHookUILayout(RenderHookUILayout::TopAndBottom);
++                            break;
++                        case UserConfiguration::StereoMode::SideBySideFull:
++                            SetRenderHookUILayout(RenderHookUILayout::SideBySideFull);
++                            break;
++                        default:
++                            SetRenderHookUILayout(RenderHookUILayout::Whole);
++                            break;
++                        }
++                        if ((stereoUITexture == nullptr) || (stereoUITextureRight == nullptr) || (stereoUITextureWidth != uiWidth) || (stereoUITextureHeight != uiHeight)) {
+                             RenderClearValue uiClear = RenderClearValue::Color(RenderColor(0.0f, 0.0f, 0.0f, 0.0f), RenderFormat::B8G8R8A8_UNORM);
++                            stereoUIFramebuffer.reset();
++                            stereoUIFramebufferRight.reset();
+                             stereoUITexture = ext.device->createTexture(RenderTextureDesc::ColorTarget(uiWidth, uiHeight, RenderFormat::B8G8R8A8_UNORM, RenderMultisampling(), &uiClear));
+                             const RenderTexture *uiColorAttachment = stereoUITexture.get();
+                             stereoUIFramebuffer = ext.device->createFramebuffer(RenderFramebufferDesc(&uiColorAttachment, 1));
++                            stereoUITextureRight = ext.device->createTexture(RenderTextureDesc::ColorTarget(uiWidth, uiHeight, RenderFormat::B8G8R8A8_UNORM, RenderMultisampling(), &uiClear));
++                            const RenderTexture *uiColorAttachmentRight = stereoUITextureRight.get();
++                            stereoUIFramebufferRight = ext.device->createFramebuffer(RenderFramebufferDesc(&uiColorAttachmentRight, 1));
+                             stereoUITextureWidth = uiWidth;
+                             stereoUITextureHeight = uiHeight;
+                         }
+@@ -690,19 +724,36 @@ namespace RT64 {
+                         commandList->setFramebuffer(stereoUIFramebuffer.get());
+                         commandList->clearColor(0, RenderColor(0.0f, 0.0f, 0.0f, 0.0f));
+ 
++                        // The UI's layers can sit at different depths: each eye's picture shifts a layer
++                        // sideways by its depth, scaled by the separation. The left eye is drawn first and
++                        // reports whether any layer has depth; if none does, both eyes show the one picture.
++                        const float uiDepthScale = stereoSeparationFraction(ext.sharedResources->userConfig.stereoSeparation) * kUIDepthPerSeparation;
++                        SetRenderHookUIUsesDepth(false);
++                        SetRenderHookUIEye(RenderHookUIEye::Left, uiDepthScale);
+                         drawHook(commandList, stereoUIFramebuffer.get());
++                        const bool uiHasDepth = GetRenderHookUIUsesDepth();
+ 
+                         // Switch back to the swap chain, transition the UI
+                         // texture to SHADER_READ, and run the alpha-blended
+                         // overlay pass through the StereoCompose pipeline.
+                         commandList->barriers(RenderBarrierStage::GRAPHICS, RenderTextureBarrier(stereoUITexture.get(), RenderTextureLayout::SHADER_READ));
++
++                        if (uiHasDepth) {
++                            commandList->barriers(RenderBarrierStage::GRAPHICS, RenderTextureBarrier(stereoUITextureRight.get(), RenderTextureLayout::COLOR_WRITE));
++                            commandList->setFramebuffer(stereoUIFramebufferRight.get());
++                            commandList->clearColor(0, RenderColor(0.0f, 0.0f, 0.0f, 0.0f));
++                            SetRenderHookUIEye(RenderHookUIEye::Right, uiDepthScale);
++                            drawHook(commandList, stereoUIFramebufferRight.get());
++                            commandList->barriers(RenderBarrierStage::GRAPHICS, RenderTextureBarrier(stereoUITextureRight.get(), RenderTextureLayout::SHADER_READ));
++                        }
++                        SetRenderHookUIEye(RenderHookUIEye::Mono, 0.0f);
+                         commandList->setFramebuffer(swapChainFramebuffer);
+ 
+                         StereoRenderer::RenderParams overlayParams;
+                         overlayParams.device = ext.device;
+                         overlayParams.commandList = commandList;
+                         overlayParams.leftTexture = stereoUITexture.get();
+-                        overlayParams.rightTexture = stereoUITexture.get();
++                        overlayParams.rightTexture = uiHasDepth ? stereoUITextureRight.get() : stereoUITexture.get();
+                         overlayParams.swapChain = ext.swapChain;
+                         overlayParams.shaderLibrary = ext.shaderLibrary;
+                         overlayParams.textureFormat = RenderFormat::B8G8R8A8_UNORM;
+@@ -718,9 +769,12 @@ namespace RT64 {
+                         // StereoRenderer on why both layers get it.
+                         overlayParams.ghostContrast = float(ext.sharedResources->userConfig.stereoGhostContrast) / 100.0f;
+                         overlayParams.ghostBlackFloor = float(ext.sharedResources->userConfig.stereoGhostBlackFloor) / 100.0f;
++                        overlayParams.stereoGamma = float(ext.sharedResources->userConfig.stereoGamma) / 100.0f;
+                         stereoRenderer->render(overlayParams);
+                     }
+                     else {
++                        SetRenderHookUILayout(RenderHookUILayout::Whole);
++                        SetRenderHookUIEye(RenderHookUIEye::Mono, 0.0f);
+                         drawHook(commandList, swapChainFramebuffer);
+                     }
+                 }
+diff --git a/src/hle/rt64_present_queue.h b/src/hle/rt64_present_queue.h
+index c6f95a7..be12963 100644
+--- a/src/hle/rt64_present_queue.h
++++ b/src/hle/rt64_present_queue.h
+@@ -65,6 +65,9 @@ namespace RT64 {
+         std::unique_ptr<RenderFramebuffer> stereoUIFramebuffer;
+         uint32_t stereoUITextureWidth = 0;
+         uint32_t stereoUITextureHeight = 0;
++        // The right eye's UI, drawn only while the UI's layers have depth.
++        std::unique_ptr<RenderTexture> stereoUITextureRight;
++        std::unique_ptr<RenderFramebuffer> stereoUIFramebufferRight;
+         // LeiaSR intermediate: a desktop-resolution SbS-packed texture that
+         // the stereo compose pass writes to, and that the lenticular weaver
+         // reads from. Re-allocated when desktop resolution changes. Only
+diff --git a/src/hle/rt64_workload_queue.cpp b/src/hle/rt64_workload_queue.cpp
+index 880bc1e..ad78fc7 100644
+--- a/src/hle/rt64_workload_queue.cpp
++++ b/src/hle/rt64_workload_queue.cpp
+@@ -195,18 +195,17 @@ namespace RT64 {
+                 // is, so rendering an eye wider than that is work thrown away.
+                 //
+                 // The compose crops a wider-than-16:9 eye to its centred 16:9
+-                // slice, which is what makes a full-SbS 32:9 panel show two
+-                // correctly proportioned halves instead of two squashed ones.
+-                // Deriving the target from the whole 5120x1440 panel therefore
+-                // had each eye render 5120x1440 and then throw half of it away:
+-                // four times the pixels of a mono 16:9 frame in order to display
+-                // two.
+-                //
+-                // Capping produces the same image for half the cost, and leaves
+-                // the crop downstream a no-op. The crop stays, as the backstop
+-                // for Manual - an explicit aspect the user picked, which this
+-                // must not quietly override.
+-                if (ext.sharedResources->userConfig.stereoMode != UserConfiguration::StereoMode::Off) {
++                // slice. Capping produces the same image for less, and leaves the
++                // crop downstream a no-op. The crop stays, as the backstop for
++                // Manual - an explicit aspect the user picked, which this must not
++                // quietly override.
++                if (ext.sharedResources->userConfig.stereoMode == UserConfiguration::StereoMode::SideBySideFull) {
++                    // Full side by side: each eye fills a half of the window, so it is rendered at
++                    // the shape of that half (nothing is cropped away, and 3840x1080 gives 16:9).
++                    const float halfRatioTarget = (float(ext.sharedResources->swapChainWidth) * 0.5f) / float(ext.sharedResources->swapChainHeight);
++                    workloadConfig.aspectRatioTarget = std::max(halfRatioTarget, workloadConfig.aspectRatioSource);
++                }
++                else if (ext.sharedResources->userConfig.stereoMode != UserConfiguration::StereoMode::Off) {
+                     constexpr float kMaxStereoEyeAspect = 16.0f / 9.0f;
+                     workloadConfig.aspectRatioTarget = std::max(workloadConfig.aspectRatioSource,
+                         std::min(workloadConfig.aspectRatioTarget, kMaxStereoEyeAspect));
+@@ -1184,7 +1183,8 @@ namespace RT64 {
+                             float visibleWidth = float(depthTarget->width);
+                             if (stereoOn) {
+                                 stereoEyeVisibleSpanX(float(depthTarget->width), float(depthTarget->height),
+-                                    visibleOriginX, visibleWidth);
++                                    visibleOriginX, visibleWidth,
++                                    (ext.sharedResources->userConfig.stereoMode == UserConfiguration::StereoMode::SideBySideFull) ? 1.0e6f : (16.0f / 9.0f));
+                             }
+ 
+                             const bool submitted = stereoDepthSampler.submit(ext.workloadGraphicsWorker, depthTarget,
+diff --git a/src/render/rt64_stereo_renderer.cpp b/src/render/rt64_stereo_renderer.cpp
+index bab7abe..077150a 100644
+--- a/src/render/rt64_stereo_renderer.cpp
++++ b/src/render/rt64_stereo_renderer.cpp
+@@ -7,18 +7,21 @@
+ #include "shared/rt64_hlsl.h"
+ #include "shared/rt64_stereo_compose.h"
+ 
++#include <algorithm>
++#include <cmath>
++
+ #include "rt64_vi_renderer.h"
+ 
+ namespace RT64 {
+     void stereoEyeVisibleSpanX(float contentWidth, float contentHeight,
+-                               float &outOriginX, float &outWidth) {
++                               float &outOriginX, float &outWidth, float maxAspect) {
+         outOriginX = 0.0f;
+         outWidth = contentWidth;
+         if ((contentWidth <= 0.0f) || (contentHeight <= 0.0f)) {
+             return;
+         }
+ 
+-        constexpr float kTargetEyeAspect = 16.0f / 9.0f;
++        const float kTargetEyeAspect = maxAspect;
+         const float contentAspect = contentWidth / contentHeight;
+         if (contentAspect > (kTargetEyeAspect + 1e-4f)) {
+             outWidth = contentWidth * (kTargetEyeAspect / contentAspect);
+@@ -48,7 +51,9 @@ namespace RT64 {
+         // For the UI overlay we bind the same texture to both eye slots so the
+         // shader's SbS/TaB/Interlaced logic naturally mirrors the UI across
+         // halves/rows.
+-        RenderTexture *rightForBind = p.isUIOverlay ? p.leftTexture : p.rightTexture;
++        // The UI has a picture per eye when its layers have depth, and the caller binds the same one
++        // twice when they don't.
++        RenderTexture *rightForBind = (p.isUIOverlay && (p.rightTexture == nullptr)) ? p.leftTexture : p.rightTexture;
+         activeSet->setTexture(activeSet->gLeftEye, p.leftTexture, RenderTextureLayout::SHADER_READ);
+         activeSet->setTexture(activeSet->gRightEye, rightForBind, RenderTextureLayout::SHADER_READ);
+ 
+@@ -110,7 +115,9 @@ namespace RT64 {
+             // drift. The origin is in normalized TEXTURE uv, hence the divide.
+             float visibleOriginX = 0.0f;
+             float visibleW = texW;
+-            stereoEyeVisibleSpanX(texW, texH, visibleOriginX, visibleW);
++            // Full side by side shows each eye whole in its half of the window: no crop.
++            const float maxEyeAspect = (p.stereoMode == UserConfiguration::StereoMode::SideBySideFull) ? 1.0e6f : (16.0f / 9.0f);
++            stereoEyeVisibleSpanX(texW, texH, visibleOriginX, visibleW, maxEyeAspect);
+             if (visibleW < texW) {
+                 pushConstants.videoResolution = { visibleW, texH };
+                 pushConstants.contentOrigin = { visibleOriginX / texW, 0.0f };
+@@ -125,7 +132,8 @@ namespace RT64 {
+         // (PSMain case 1) actually knows about rather than passing an enum
+         // value that would fall through to the default branch.
+         auto shaderStereoMode = p.stereoMode;
+-        if (shaderStereoMode == UserConfiguration::StereoMode::LeiaSR) {
++        if ((shaderStereoMode == UserConfiguration::StereoMode::LeiaSR) ||
++            (shaderStereoMode == UserConfiguration::StereoMode::SideBySideFull)) {
+             shaderStereoMode = UserConfiguration::StereoMode::SideBySide;
+         }
+         pushConstants.stereoMode = static_cast<uint32_t>(shaderStereoMode);
+@@ -136,6 +144,7 @@ namespace RT64 {
+         // exactly the high-contrast content that ghosts worst.
+         pushConstants.ghostContrast = p.ghostContrast;
+         pushConstants.ghostBlackFloor = p.ghostBlackFloor;
++        pushConstants.stereoGammaInv = (p.stereoGamma > 1.0f) ? (1.0f / p.stereoGamma) : 1.0f;
+ 
+         p.commandList->setPipeline(shader->pipeline.get());
+         p.commandList->setGraphicsPipelineLayout(shader->pipelineLayout.get());
+diff --git a/src/render/rt64_stereo_renderer.h b/src/render/rt64_stereo_renderer.h
+index ab3d8eb..39229f1 100644
+--- a/src/render/rt64_stereo_renderer.h
++++ b/src/render/rt64_stereo_renderer.h
+@@ -25,7 +25,7 @@ namespace RT64 {
+     // margins and let off-screen geometry drive convergence. A second copy of
+     // the rule is a second thing to keep in step.
+     void stereoEyeVisibleSpanX(float contentWidth, float contentHeight,
+-                               float &outOriginX, float &outWidth);
++                               float &outOriginX, float &outWidth, float maxAspect = 16.0f / 9.0f);
+ 
+     // Mirrors VIRenderer but binds two eye textures and the stereoCompose
+     // pipeline so the final present packs the image into Side-by-Side,
+@@ -88,6 +88,8 @@ namespace RT64 {
+             // untouched image.
+             float ghostContrast = 1.0f;
+             float ghostBlackFloor = 0.0f;
++            // The brightness lift (UserConfiguration::stereoGamma); 1 is off.
++            float stereoGamma = 1.0f;
+         };
+ 
+         StereoRenderer();
+diff --git a/src/rhi/rt64_render_hooks.cpp b/src/rhi/rt64_render_hooks.cpp
+index 2e60745..9f9ae73 100644
+--- a/src/rhi/rt64_render_hooks.cpp
++++ b/src/rhi/rt64_render_hooks.cpp
+@@ -4,10 +4,45 @@
+ 
+ #include "rt64_render_hooks.h"
+ 
++#include <atomic>
++
+ namespace RT64 {
+     static RenderHookInit *init = nullptr;
+     static RenderHookDraw *draw = nullptr;
+     static RenderHookDeinit *deinit = nullptr;
++    static std::atomic<RenderHookUILayout> uiLayout{RenderHookUILayout::Whole};
++    static std::atomic<RenderHookUIEye> uiEye{RenderHookUIEye::Mono};
++    static std::atomic<float> uiDepthScale{0.0f};
++    static std::atomic<bool> uiUsesDepth{false};
++
++    RenderHookUILayout GetRenderHookUILayout() {
++        return uiLayout.load(std::memory_order_relaxed);
++    }
++
++    void SetRenderHookUILayout(RenderHookUILayout layout) {
++        uiLayout.store(layout, std::memory_order_relaxed);
++    }
++
++    RenderHookUIEye GetRenderHookUIEye() {
++        return uiEye.load(std::memory_order_relaxed);
++    }
++
++    float GetRenderHookUIDepthScale() {
++        return uiDepthScale.load(std::memory_order_relaxed);
++    }
++
++    void SetRenderHookUIEye(RenderHookUIEye eye, float depthScale) {
++        uiDepthScale.store(depthScale, std::memory_order_relaxed);
++        uiEye.store(eye, std::memory_order_relaxed);
++    }
++
++    bool GetRenderHookUIUsesDepth() {
++        return uiUsesDepth.load(std::memory_order_relaxed);
++    }
++
++    void SetRenderHookUIUsesDepth(bool usesDepth) {
++        uiUsesDepth.store(usesDepth, std::memory_order_relaxed);
++    }
+ 
+     RenderHookInit *GetRenderHookInit() {
+         return init;
+diff --git a/src/rhi/rt64_render_hooks.h b/src/rhi/rt64_render_hooks.h
+index be01701..bcb055b 100644
+--- a/src/rhi/rt64_render_hooks.h
++++ b/src/rhi/rt64_render_hooks.h
+@@ -11,6 +11,31 @@ namespace RT64 {
+     using RenderHookDraw = void(RenderCommandList *list, RenderFramebuffer *swapChainFramebuffer);
+     using RenderHookDeinit = void();
+ 
++    // How the UI is shown inside the stereo output, for the UI to map the mouse back to its own space.
++    enum class RenderHookUILayout {
++        Whole,           // the UI fills the window (mono, or a mode that does not split it)
++        SideBySide,      // the UI is squeezed into each half of the window
++        TopAndBottom,    // the UI is squeezed into each half of the window, one above the other
++        SideBySideFull   // the UI is laid out at half the window's width and shown as it is in each half
++    };
++
++    // Which eye the UI draw is for. The UI is drawn once with Mono outside stereo; in stereo it is drawn
++    // for the Left eye and, when its layers have depth (UsesDepth, set by the UI during the Left draw),
++    // again for the Right eye. DepthScale is the pixels an eye's picture shifts per pixel of depth.
++    enum class RenderHookUIEye {
++        Mono,
++        Left,
++        Right
++    };
++
++    RenderHookUILayout GetRenderHookUILayout();
++    void SetRenderHookUILayout(RenderHookUILayout layout);
++    RenderHookUIEye GetRenderHookUIEye();
++    float GetRenderHookUIDepthScale();
++    void SetRenderHookUIEye(RenderHookUIEye eye, float depthScale);
++    bool GetRenderHookUIUsesDepth();
++    void SetRenderHookUIUsesDepth(bool usesDepth);
++
+     RenderHookInit *GetRenderHookInit();
+     RenderHookDraw *GetRenderHookDraw();
+     RenderHookDeinit *GetRenderHookDeinit();
+diff --git a/src/shaders/StereoComposePS.hlsl b/src/shaders/StereoComposePS.hlsl
+index 1e6febe..db32116 100644
+--- a/src/shaders/StereoComposePS.hlsl
++++ b/src/shaders/StereoComposePS.hlsl
+@@ -68,10 +68,16 @@ float4 SampleEye(Texture2D<float4> tex, float2 uv) {
+ // result as one remap over the finished composite — which matters, because a
+ // bright HUD over a dark scene is the content that ghosts worst.
+ float3 GhostReduce(float3 c) {
+-    if ((gConstants.ghostContrast >= 1.0f) && (gConstants.ghostBlackFloor <= 0.0f)) {
++    const bool lift = gConstants.stereoGammaInv < 0.9999f;
++    if ((gConstants.ghostContrast >= 1.0f) && (gConstants.ghostBlackFloor <= 0.0f) && !lift) {
+         return c;
+     }
+     float3 v = saturate(c);
++    // The 3D gamma lift, to make up for the light 3D glasses take away. A power
++    // curve keeps 0 at 0 and 1 at 1, so it only brightens midtones and shadows.
++    if (lift) {
++        v = pow(v, gConstants.stereoGammaInv);
++    }
+     v = (v - 0.5f) * gConstants.ghostContrast + 0.5f;
+     v = v * (1.0f - gConstants.ghostBlackFloor) + gConstants.ghostBlackFloor;
+     return saturate(v);
+@@ -94,6 +100,14 @@ float4 PSMain(in float4 pos : SV_Position, in float2 uv : TEXCOORD0) : SV_TARGET
+             useRight = true;
+         }
+         break;
++    case 8: // Cross-eye (X-view): Side-by-Side with the eyes swapped.
++        if (uv.x < 0.5f) {
++            rightSampleUv = float2(uv.x * 2.0f, uv.y);
++            useRight = true;
++        } else {
++            leftSampleUv = float2((uv.x - 0.5f) * 2.0f, uv.y);
++        }
++        break;
+     case 2: // Top-and-Bottom: y in [0, 0.5) -> left, y in [0.5, 1] -> right.
+         if (uv.y < 0.5f) {
+             leftSampleUv = float2(uv.x, uv.y * 2.0f);
+@@ -105,6 +119,9 @@ float4 PSMain(in float4 pos : SV_Position, in float2 uv : TEXCOORD0) : SV_TARGET
+     case 3: // Row interlaced: alternate scanlines (even = left, odd = right).
+         useRight = (uint(pos.y) & 1u) == 1u;
+         break;
++    case 10: // Row interlaced, reversed: even lines = right, odd = left.
++        useRight = (uint(pos.y) & 1u) == 0u;
++        break;
+     case 4: // Column interlaced: alternate pixel columns (even = left, odd = right).
+         useRight = (uint(pos.x) & 1u) == 1u;
+         break;
+@@ -135,7 +152,12 @@ float4 PSMain(in float4 pos : SV_Position, in float2 uv : TEXCOORD0) : SV_TARGET
+         // screen would blank out. Sidestep the mix in UI mode and return the
+         // UI sample untouched so the overlay blends normally.
+         if (gConstants.useUIOverlayMode != 0) {
+-            float4 uiColor = SampleEye(gLeftEye, leftSampleUv);
++            // The UI has a picture per eye when its layers have depth. Half-colour mix: red from the
++            // left eye's UI, green and blue from the right's, so a flat UI (both eyes the same) comes
++            // out in its own colours, and the alpha is the more opaque of the two.
++            const float4 uiLeft = SampleEye(gLeftEye, leftSampleUv);
++            const float4 uiRight = SampleEye(gRightEye, rightSampleUv);
++            float4 uiColor = float4(uiLeft.r, uiRight.g, uiRight.b, max(uiLeft.a, uiRight.a));
+             uiColor.rgb = GhostReduce(uiColor.rgb);
+             return uiColor;
+         }
+diff --git a/src/shared/rt64_stereo_compose.h b/src/shared/rt64_stereo_compose.h
+index 872f68c..a9aba00 100644
+--- a/src/shared/rt64_stereo_compose.h
++++ b/src/shared/rt64_stereo_compose.h
+@@ -45,6 +45,12 @@ namespace interop {
+         // constant buffer size is unchanged.
+         float ghostContrast;      // offset 40
+         float ghostBlackFloor;    // offset 44 — closes the 48-byte chunk
++        // 1 / the stereo gamma lift (1.0 = off): the image goes out as in^stereoGammaInv.
++        float stereoGammaInv;     // offset 48
++        // Pads the buffer out to a whole 16-byte chunk (64 bytes).
++        float _pad1;              // offset 52
++        float _pad2;              // offset 56
++        float _pad3;              // offset 60
+     };
+ #ifdef HLSL_CPU
+ };

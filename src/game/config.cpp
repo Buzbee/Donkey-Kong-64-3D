@@ -3,6 +3,7 @@
 #include "recompui/config.h"
 #include "recompui/renderer.h"
 #include "recompinput/recompinput.h"
+#include <SDL.h>
 #include <algorithm>
 #include <cmath>
 #include "donk_sound.h"
@@ -252,6 +253,9 @@ static RT64::UserConfiguration::StereoMode dk64_to_rt64_stereo(dk64::StereoMode 
         case dk64::StereoMode::Checkerboard:     return RT64::UserConfiguration::StereoMode::Checkerboard;
         case dk64::StereoMode::Anaglyph:         return RT64::UserConfiguration::StereoMode::Anaglyph;
         case dk64::StereoMode::LeiaSR:           return RT64::UserConfiguration::StereoMode::LeiaSR;
+        case dk64::StereoMode::CrossEye:         return RT64::UserConfiguration::StereoMode::CrossEye;
+        case dk64::StereoMode::SideBySideFull:   return RT64::UserConfiguration::StereoMode::SideBySideFull;
+        case dk64::StereoMode::RowInterlacedReversed: return RT64::UserConfiguration::StereoMode::RowInterlacedReversed;
         default:                                 return RT64::UserConfiguration::StereoMode::Off;
     }
 }
@@ -291,8 +295,11 @@ static void push_stereo_config_to_renderer() {
     uint32_t ghost_contrast = static_cast<uint32_t>(get_num(dk64::configkeys::graphics::stereo_ghost_contrast));
     uint32_t ghost_black_floor = static_cast<uint32_t>(get_num(dk64::configkeys::graphics::stereo_ghost_black_floor));
 
+    const uint32_t stereo_gamma = static_cast<uint32_t>(std::clamp(
+        std::lround(get_num(dk64::configkeys::graphics::stereo_gamma) * 100.0), 100L, 200L));
+
     recompui::renderer::set_stereo_config(dk64_to_rt64_stereo(mode), separation, convergence, hud_depth,
-        auto_conv, comfort_target, ghost_contrast, ghost_black_floor);
+        auto_conv, comfort_target, ghost_contrast, ghost_black_floor, stereo_gamma);
 }
 
 static void add_stereo_options(recomp::config::Config &config) {
@@ -302,11 +309,14 @@ static void add_stereo_options(recomp::config::Config &config) {
     static EnumOptionVector stereo_mode_options = {
         {dk64::StereoMode::Off, "Off", "Off"},
         {dk64::StereoMode::SideBySide, "SideBySide", "SbS"},
+        {dk64::StereoMode::SideBySideFull, "SideBySideFull", "SbS (Full)"},
         {dk64::StereoMode::TopAndBottom, "TopAndBottom", "TaB"},
         {dk64::StereoMode::RowInterlaced, "RowInterlaced", "RowInt"},
+        {dk64::StereoMode::RowInterlacedReversed, "RowInterlacedReversed", "RowInt Rev."},
         {dk64::StereoMode::ColumnInterlaced, "ColumnInterlaced", "ColInt"},
         {dk64::StereoMode::Checkerboard, "Checkerboard", "Checker"},
         {dk64::StereoMode::Anaglyph, "Anaglyph", "Anaglyph"},
+        {dk64::StereoMode::CrossEye, "CrossEye", "Cross-eye"},
         {dk64::StereoMode::LeiaSR, "LeiaSR", "LeiaSR"},
     };
     config.add_enum_option(
@@ -315,6 +325,11 @@ static void add_stereo_options(recomp::config::Config &config) {
         "Renders the world from two viewpoints and packs them into a single frame for a 3D display. "
         "<recomp-color primary>SbS</recomp-color> and <recomp-color primary>TaB</recomp-color> suit 3D TVs and headsets, "
         "<recomp-color primary>RowInt</recomp-color> / <recomp-color primary>ColInt</recomp-color> / <recomp-color primary>Checker</recomp-color> suit passive and shutter displays, "
+        "<recomp-color primary>SbS (Full)</recomp-color> gives each eye a whole half of the window at its own shape instead of "
+        "squeezing it: for a 32:9 window (3840x1080, two 16:9 eyes) or a VR viewer set to full SbS. "
+        "<recomp-color primary>RowInt Rev.</recomp-color> is RowInt with the eyes swapped, for a passive display or glasses "
+        "that show the depth inside out. <recomp-color primary>Cross-eye</recomp-color> is side by side with the eyes "
+        "swapped, for free viewing by crossing your eyes (X-view), "
         "and <recomp-color primary>Anaglyph</recomp-color> works with red/cyan glasses on any screen.<br />"
         "<recomp-color primary>LeiaSR</recomp-color> drives a Leia autostereoscopic display via lenticular weaving; "
         "requires the SR Platform service and the <recomp-color primary>D3D12</recomp-color> graphics API."
@@ -378,10 +393,18 @@ static void add_stereo_options(recomp::config::Config &config) {
         "correction room to work without clipping. Blacks go grey quickly above 5.",
         0, 20, 1, 0, false, 0
     );
+    config.add_number_option(
+        keys::stereo_gamma,
+        "3D Gamma",
+        "Brightens the picture to make up for the light 3D glasses take away. <recomp-color primary>1.00</recomp-color> "
+        "is off; around <recomp-color primary>1.20</recomp-color> to <recomp-color primary>1.30</recomp-color> suits "
+        "most passive displays. Black and white stay as they are.",
+        1.0, 2.0, 0.05, 2, false, 1.0
+    );
     // Everything below the mode dropdown is meaningless when stereo is off.
     for (const auto &dependent : {keys::stereo_separation, keys::stereo_convergence, keys::stereo_hud_depth,
                                   keys::stereo_auto_convergence, keys::stereo_ghost_contrast,
-                                  keys::stereo_ghost_black_floor}) {
+                                  keys::stereo_ghost_black_floor, keys::stereo_gamma}) {
         config.add_option_hidden_dependency(dependent, keys::stereo_mode, dk64::StereoMode::Off);
     }
 
@@ -407,7 +430,7 @@ static void add_stereo_options(recomp::config::Config &config) {
     for (const auto &id : {keys::stereo_mode, keys::stereo_separation, keys::stereo_convergence,
                            keys::stereo_hud_depth, keys::stereo_auto_convergence,
                            keys::stereo_comfort_target, keys::stereo_ghost_contrast,
-                           keys::stereo_ghost_black_floor}) {
+                           keys::stereo_ghost_black_floor, keys::stereo_gamma}) {
         config.add_option_change_callback(id, stereo_change_callback);
     }
 
@@ -493,6 +516,84 @@ uint32_t dk64::get_stereo_ghost_contrast() {
 
 uint32_t dk64::get_stereo_ghost_black_floor() {
     return get_graphics_config_number_value<uint32_t>(dk64::configkeys::graphics::stereo_ghost_black_floor);
+}
+
+uint32_t dk64::get_stereo_gamma() {
+    const double gamma = std::get<double>(recompui::config::get_graphics_config().get_option_value(dk64::configkeys::graphics::stereo_gamma));
+    return static_cast<uint32_t>(std::clamp(std::lround(gamma * 100.0), 100L, 200L));
+}
+
+// Ctrl + arrows slide the separation (left, right) and the convergence (up, down), Ctrl + Page Up and Page Down the HUD
+// depth, and Alt in place of Ctrl takes steps five times as big, so a display can be tuned without the settings. The
+// values go through the options themselves, so the settings show them and the change callback sends them to the
+// renderer. A held combination repeats after a short delay. Called once a frame (main.cpp, update_gfx).
+void dk64::poll_stereo_hotkeys() {
+    const Uint8 *keys = SDL_GetKeyboardState(nullptr);
+    if (keys == nullptr) {
+        return;
+    }
+
+    const bool ctrl = (keys[SDL_SCANCODE_LCTRL] != 0) || (keys[SDL_SCANCODE_RCTRL] != 0);
+    const bool alt = (keys[SDL_SCANCODE_LALT] != 0) || (keys[SDL_SCANCODE_RALT] != 0);
+    constexpr int key_count = 6;
+    const bool down[key_count] = {
+        keys[SDL_SCANCODE_LEFT] != 0,
+        keys[SDL_SCANCODE_RIGHT] != 0,
+        keys[SDL_SCANCODE_UP] != 0,
+        keys[SDL_SCANCODE_DOWN] != 0,
+        keys[SDL_SCANCODE_PAGEUP] != 0,
+        keys[SDL_SCANCODE_PAGEDOWN] != 0
+    };
+
+    static bool prev_down[key_count] = {};
+    static Uint32 next_repeat[key_count] = {};
+
+    const Uint32 now = SDL_GetTicks();
+    bool apply[key_count] = {};
+    bool any = false;
+    for (int i = 0; i < key_count; i++) {
+        // The subtraction wraps, so this also holds across SDL_GetTicks' rollover.
+        if (down[i] && (ctrl || alt) && (!prev_down[i] || (int32_t(now - next_repeat[i]) >= 0))) {
+            next_repeat[i] = now + (prev_down[i] ? 80 : 400);
+            apply[i] = true;
+            any = true;
+        }
+        prev_down[i] = down[i];
+    }
+    if (!any) {
+        return;
+    }
+
+    auto &config = recompui::config::get_graphics_config();
+    const auto mode = static_cast<dk64::StereoMode>(std::get<uint32_t>(config.get_temp_option_value(dk64::configkeys::graphics::stereo_mode)));
+    if (mode == dk64::StereoMode::Off) {
+        return;
+    }
+
+    // The HUD depth runs 0..100 here with 50 on the screen plane, so a step of 2 is 2% of the way to either end.
+    const double separation_step = alt ? 5.0 : 1.0;
+    const double convergence_step = alt ? 2.5 : 0.5;
+    const double hud_depth_step = alt ? 10.0 : 2.0;
+    double separation = std::get<double>(config.get_temp_option_value(dk64::configkeys::graphics::stereo_separation));
+    double convergence = std::get<double>(config.get_temp_option_value(dk64::configkeys::graphics::stereo_convergence));
+    double hud_depth = std::get<double>(config.get_temp_option_value(dk64::configkeys::graphics::stereo_hud_depth));
+    separation += (apply[1] ? separation_step : 0.0) - (apply[0] ? separation_step : 0.0);
+    convergence += (apply[2] ? convergence_step : 0.0) - (apply[3] ? convergence_step : 0.0);
+    hud_depth += (apply[4] ? hud_depth_step : 0.0) - (apply[5] ? hud_depth_step : 0.0);
+    separation = std::clamp(separation, 0.0, 50.0);
+    convergence = std::clamp(convergence, 0.1, 20.0);
+    hud_depth = std::clamp(hud_depth, 0.0, 100.0);
+
+    const std::pair<const std::string *, double> changes[] = {
+        {&dk64::configkeys::graphics::stereo_separation, separation},
+        {&dk64::configkeys::graphics::stereo_convergence, convergence},
+        {&dk64::configkeys::graphics::stereo_hud_depth, hud_depth}
+    };
+    for (const auto &change : changes) {
+        config.set_option_value(*change.first, change.second);
+        config.apply_option_value(*change.first);
+    }
+    push_stereo_config_to_renderer();
 }
 
 static void add_technical_options(recomp::config::Config &config) {

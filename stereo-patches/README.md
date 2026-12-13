@@ -1,0 +1,34 @@
+# Stereo patches
+
+Patches over two submodules, applied by `CMakeLists.txt` when it configures (`apply_stereo_patch`). A submodule that
+already has one is left alone; one it does not fit stops the configure with the reason. Each is made with `git diff` at
+the commit this repository pins.
+
+* `rt64_stereo_extras.patch` over `lib/rt64` (oneup03's rt64-3D, `DK64-3D`):
+  * the stereo modes Cross-eye, Side by Side (Full) and Row Interlaced Reversed (`StereoMode::CrossEye`,
+    `SideBySideFull`, `RowInterlacedReversed`, appended after `LeiaSR` so saved values keep their meaning);
+  * 3D Gamma (`stereoGamma`, 100..200), applied in the compose shader with the ghost reduction;
+  * Side by Side (Full): each eye is rendered at the shape of half the window and shown whole, with no 16:9 crop, and
+    the UI is laid out at half the window's width (`RenderHookUILayout`, which the frontend reads to map the mouse);
+  * the UI drawn once per eye: `RenderHookUIEye`. The left eye is drawn first, and reports through
+    `SetRenderHookUIUsesDepth` whether any layer had depth; only then is the right eye drawn, into its own texture, and
+    the compose shows one picture to each eye. Without depth both eyes show the one picture, as before.
+* `RecompFrontend_stereo_extras.patch` over `lib/RecompFrontend` (oneup03's RecompFrontend3D, `DK64-3D`):
+  * `Style::set_translate_z(z)`: an element's depth in stereo (an RmlUi `translateZ`). The UI renderer reads it from the
+    element's transform and shifts the element's geometry sideways by `depth * scale` for the eye being drawn: toward the
+    viewer (positive) the left eye sees it to the right, the right eye to the left. The scale is the separation
+    fraction times 5, set by RT64;
+  * the right eye's draw (`draw_hook_right_eye`): the frame the left draw updated, rendered again with the shift;
+  * the mouse mapped back from the half it is in, for the halved layouts;
+  * the 3D gamma carried to RT64 (`set_stereo_config`'s last argument, default 100 = off);
+  * the stereo settings handed to RT64 on every screen update (`RT64Context::update_screen`), not only when the game
+    sends a display list. Before the game starts (the launcher) no display list is sent, so without this the launcher
+    was drawn in mono whatever the 3D mode;
+  * a choice list wraps onto further lines (`Radio` is `flex-wrap: wrap`, held to the row's width in the config page): the
+    3D mode list has eleven choices.
+
+These are the Banjo-Kazooie port's patches (BanjoRecomp3D) moved onto this game's RT64 and RecompFrontend, which are
+newer than Banjo's: three hunks needed merging by hand (the `stereoGamma` field, the per-eye aspect rule beside the
+visible-span code, and the packed stereo word in `set_stereo_config`).
+
+To change one: apply it, edit, and write it again with `git diff` in the submodule.

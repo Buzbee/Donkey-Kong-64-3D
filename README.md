@@ -26,6 +26,7 @@ _Thank you [Blaze](https://runblaze.dev) for supporting this project by providin
   * [Fully Intact N64 Effects](#fully-intact-n64-effects)
   * [Easy-to-Use Menus](#easy-to-use-menus)
   * [High Framerate Support](#high-framerate-support)
+  * [Stereoscopic 3D](#stereoscopic-3d)
   * [Low Input Lag](#low-input-lag)
   * [Instant Load Times](#instant-load-times)
   * [Linux and Steam Deck Support](#linux-and-steam-deck-support)
@@ -65,6 +66,9 @@ Any aspect ratio is supported, with most effects modded to work correctly in wid
 
 #### Additional Control Options
 Customize your experience by setting your stick deadzone to your liking, as well as adjusting the X and Y axis inversion for aiming.
+
+#### Stereoscopic 3D
+The Graphics tab can draw the game in 3D: Side by Side, Side by Side (Full) for a 32:9 window or full-SbS glasses, Top and Bottom, Cross-eye, Row, Column and Checkerboard interlaced (with the eyes swapped for Row), Anaglyph and Leia SR. Separation, Convergence, HUD Depth, Auto Convergence, the ghost reduction settings and 3D Gamma are options, and the launcher's artwork sits at different depths. While a 3D mode is on, Ctrl with Left/Right changes the separation, with Up/Down the convergence and with Page Up/Page Down the HUD depth; Alt takes steps five times as big.
 
 #### Low Input Lag
 This project has been optimized to have as little input lag as possible, making the game feel more responsive than ever!

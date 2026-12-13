@@ -259,6 +259,7 @@ ultramodern::renderer::WindowHandle create_window(ultramodern::gfx_callbacks_t::
 
 void update_gfx(void*) {
     recompinput::handle_events();
+    dk64::poll_stereo_hotkeys();
 }
 
 static SDL_AudioCVT audio_convert;

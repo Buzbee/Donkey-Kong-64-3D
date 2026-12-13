@@ -59,6 +59,30 @@ if (RECOMP_FLATPAK)
     add_compile_definitions(RECOMP_FLATPAK)
 endif()
 
+# The stereo options this port adds over the pinned rt64 and RecompFrontend (stereo-patches/README.md). They are applied
+# here, once: a submodule that already has one is left alone, and one the patch does not fit is an error rather than a
+# build without the options.
+find_package(Git REQUIRED)
+function(apply_stereo_patch repo_dir patch_file)
+    execute_process(COMMAND ${GIT_EXECUTABLE} -C ${repo_dir} apply --ignore-whitespace --reverse --check ${patch_file}
+        RESULT_VARIABLE already_applied OUTPUT_QUIET ERROR_QUIET)
+    if(already_applied EQUAL 0)
+        return()
+    endif()
+    execute_process(COMMAND ${GIT_EXECUTABLE} -C ${repo_dir} apply --ignore-whitespace --check ${patch_file}
+        RESULT_VARIABLE can_apply ERROR_VARIABLE apply_error)
+    if(NOT can_apply EQUAL 0)
+        message(FATAL_ERROR "${patch_file} does not apply to ${repo_dir}: ${apply_error}\nCheck out the submodule at the commit this repository pins (git submodule update --init --recursive).")
+    endif()
+    execute_process(COMMAND ${GIT_EXECUTABLE} -C ${repo_dir} apply --ignore-whitespace ${patch_file} RESULT_VARIABLE applied)
+    if(NOT applied EQUAL 0)
+        message(FATAL_ERROR "Applying ${patch_file} to ${repo_dir} failed.")
+    endif()
+    message(STATUS "Applied ${patch_file}")
+endfunction()
+apply_stereo_patch(${CMAKE_SOURCE_DIR}/lib/rt64 ${CMAKE_SOURCE_DIR}/stereo-patches/rt64_stereo_extras.patch)
+apply_stereo_patch(${CMAKE_SOURCE_DIR}/lib/RecompFrontend ${CMAKE_SOURCE_DIR}/stereo-patches/RecompFrontend_stereo_extras.patch)
+
 # LeiaSR SDK — Windows-only, used by rt64's DX12 path for stereo weaving.
 # Vendored through the bo3b/SR-lib submodule, whose CMakeLists locates the
 # nested per-architecture SDK tree and exposes srlib_apply_delayload() plus two

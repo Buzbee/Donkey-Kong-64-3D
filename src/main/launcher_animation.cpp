@@ -116,7 +116,24 @@ void calculate_2d_from_keyframes(const std::vector<Keyframe2D> &kf, AnimationDat
     }
 }
 
-AnimatedSvg create_animated_svg(recompui::ContextId context, recompui::Element *parent, const std::string &svg_path, float width, float height) {
+// Depth of the launcher's layers in stereoscopic 3D, in dp: positive is toward the viewer, negative behind the screen,
+// and 0 is the screen plane. RT64 draws the UI once per eye and shifts each layer sideways by its depth, scaled by the
+// Stereo Separation, so the sky sits far back, the isles a little in front of the screen and the logo floats in front of
+// everything. It does nothing with stereo off. The values keep the whole scene within what the default separation shows
+// comfortably.
+namespace launcher_depth {
+    constexpr float sky = -30.0f;
+    constexpr float clouds[] = { -70.0f, -50.0f, -60.0f };
+    constexpr float isles = 20.0f;
+    // The translucent strip over the water at the bottom moves with the isles.
+    constexpr float water = 20.0f;
+    constexpr float logo_letters = 75.0f;
+    constexpr float logo_subtitle = 95.0f;
+    // The game options float just in front of the artwork they sit over.
+    constexpr float options = 40.0f;
+}
+
+AnimatedSvg create_animated_svg(recompui::ContextId context, recompui::Element *parent, const std::string &svg_path, float width, float height, float depth = 0.0f) {
     AnimatedSvg animated_svg;
     animated_svg.width = width;
     animated_svg.height = height;
@@ -124,6 +141,9 @@ AnimatedSvg create_animated_svg(recompui::ContextId context, recompui::Element *
     animated_svg.svg->set_position(recompui::Position::Absolute);
     animated_svg.svg->set_width(width, recompui::Unit::Dp);
     animated_svg.svg->set_height(height, recompui::Unit::Dp);
+    if (depth != 0.0f) {
+        animated_svg.svg->set_translate_z(depth, recompui::Unit::Dp);
+    }
     return animated_svg;
 }
 
@@ -188,6 +208,9 @@ void dk64::launcher_animation_setup(recompui::LauncherMenu *menu) {
     launcher_context.wrapper->set_height(100, recompui::Unit::Percent);
     launcher_context.wrapper->set_top(0);
 
+    // The options float in front of the artwork (see launcher_depth).
+    menu->get_game_options_menu()->set_translate_z(launcher_depth::options, recompui::Unit::Dp);
+
     // Disable and hide the options.
     for (auto option : menu->get_game_options_menu()->get_options()) {
         option->set_font_family("Suplexmentary Comic NC");
@@ -201,16 +224,16 @@ void dk64::launcher_animation_setup(recompui::LauncherMenu *menu) {
 
     // The creation order of these is important.
     
-    launcher_context.bg_svg = create_animated_svg(context, launcher_context.wrapper, "bg.svg", 1920.0f, 1920.0f);
-    launcher_context.cloud_svgs[0] = create_animated_svg(context, background_container, "Cloud1.svg", 461.0f, 154.0f);
-    launcher_context.cloud_svgs[1] = create_animated_svg(context, background_container, "Cloud3.svg", 295.0f, 167.0f);
-    launcher_context.cloud_svgs[2] = create_animated_svg(context, background_container, "Cloud1.svg", 461.0f, 154.0f);
-    launcher_context.isles_svg = create_animated_svg(context, launcher_context.wrapper, "DkIsles.svg", 1920.0f, 1920.0f);
+    launcher_context.bg_svg = create_animated_svg(context, launcher_context.wrapper, "bg.svg", 1920.0f, 1920.0f, launcher_depth::sky);
+    launcher_context.cloud_svgs[0] = create_animated_svg(context, background_container, "Cloud1.svg", 461.0f, 154.0f, launcher_depth::clouds[0]);
+    launcher_context.cloud_svgs[1] = create_animated_svg(context, background_container, "Cloud3.svg", 295.0f, 167.0f, launcher_depth::clouds[1]);
+    launcher_context.cloud_svgs[2] = create_animated_svg(context, background_container, "Cloud1.svg", 461.0f, 154.0f, launcher_depth::clouds[2]);
+    launcher_context.isles_svg = create_animated_svg(context, launcher_context.wrapper, "DkIsles.svg", 1920.0f, 1920.0f, launcher_depth::isles);
 
-    launcher_context.logo_64_svg = create_animated_svg(context, background_container, "logo_64.svg", 336, 283);
-    launcher_context.logo_k_svg = create_animated_svg(context, background_container, "logo_k.svg", 267, 304);
-    launcher_context.logo_d_svg = create_animated_svg(context, background_container, "logo_d.svg", 292, 306);
-    launcher_context.logo_recomp_svg = create_animated_svg(context, background_container, "logo_subtitle.svg", 1280, 747);
+    launcher_context.logo_64_svg = create_animated_svg(context, background_container, "logo_64.svg", 336, 283, launcher_depth::logo_letters);
+    launcher_context.logo_k_svg = create_animated_svg(context, background_container, "logo_k.svg", 267, 304, launcher_depth::logo_letters);
+    launcher_context.logo_d_svg = create_animated_svg(context, background_container, "logo_d.svg", 292, 306, launcher_depth::logo_letters);
+    launcher_context.logo_recomp_svg = create_animated_svg(context, background_container, "logo_subtitle.svg", 1280, 747, launcher_depth::logo_subtitle);
     
     // Animate the clouds.
     const float cloud_scale_duration = 0.3f;
@@ -340,8 +363,11 @@ void dk64::launcher_animation_setup(recompui::LauncherMenu *menu) {
 
     launcher_context.water = context.create_element<recompui::Element>(background_container, 0);
     launcher_context.water->set_position(recompui::Position::Absolute);
-    launcher_context.water->set_width(100, recompui::Unit::Percent);
+    // A little wider than the window on each side, so the strip's edges stay off screen when its depth shifts it sideways.
+    launcher_context.water->set_left(-2, recompui::Unit::Percent);
+    launcher_context.water->set_width(104, recompui::Unit::Percent);
     launcher_context.water->set_height(100, recompui::Unit::Percent);
+    launcher_context.water->set_translate_z(launcher_depth::water, recompui::Unit::Dp);
     launcher_context.water->set_background_color({ 0x00, 0x66, 0xCC, 0x7F});
 
     launcher_context.credits_label = context.create_element<recompui::Label>(
@@ -385,8 +411,9 @@ void dk64::launcher_animation_update(recompui::LauncherMenu *menu) {
     launcher_context.water->set_top(bg_height - 70);
 
     launcher_context.bg_svg.svg->set_top(0);
-    launcher_context.bg_svg.svg->set_width(100, recompui::Unit::Percent);
-    launcher_context.bg_svg.svg->set_width(100, recompui::Unit::Percent);
+    // A little wider than the window on each side, so its edges stay off screen when its depth shifts it sideways.
+    launcher_context.bg_svg.svg->set_left(-2, recompui::Unit::Percent);
+    launcher_context.bg_svg.svg->set_width(104, recompui::Unit::Percent);
     
 
     float wrapper_phase = std::clamp((launcher_context.seconds - jiggy_move_over_start) / (jiggy_move_over_end - jiggy_move_over_start), 0.0f, 1.0f);

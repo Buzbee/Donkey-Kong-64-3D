@@ -1,0 +1,335 @@
+diff --git a/recompui/include/recompui/renderer.h b/recompui/include/recompui/renderer.h
+index 3425662..d43f877 100644
+--- a/recompui/include/recompui/renderer.h
++++ b/recompui/include/recompui/renderer.h
+@@ -74,7 +74,9 @@ namespace recompui {
+         // the eyes, which is what makes a display's crosstalk visible, and the
+         // black floor gives a cancelling display's subtraction room before it
+         // clips at zero.
+-        void set_stereo_config(RT64::UserConfiguration::StereoMode mode, uint32_t separation, uint32_t convergence, uint32_t hudDepth, bool autoConvergence, uint32_t autoConvergenceScale, uint32_t ghostContrast, uint32_t ghostBlackFloor);
++        // stereoGamma (100..200, gamma times 100, 100 = off) is the brightness lift for the light 3D glasses
++        // take away.
++        void set_stereo_config(RT64::UserConfiguration::StereoMode mode, uint32_t separation, uint32_t convergence, uint32_t hudDepth, bool autoConvergence, uint32_t autoConvergenceScale, uint32_t ghostContrast, uint32_t ghostBlackFloor, uint32_t stereoGamma = 100);
+ 
+         // Called by the BK side (via the recomp_api bridge) once per frame to
+         // tell the renderer whether the current scene is in a "low-convergence"
+diff --git a/recompui/src/base/ui_state.cpp b/recompui/src/base/ui_state.cpp
+index 277a421..09180f5 100644
+--- a/recompui/src/base/ui_state.cpp
++++ b/recompui/src/base/ui_state.cpp
+@@ -4,6 +4,7 @@
+ #else
+ #include <SDL2/SDL_video.h>
+ #endif
++#include <algorithm>
+ #include <chrono>
+ 
+ #include "rt64_render_hooks.h"
+@@ -646,7 +647,81 @@ void recompui::activate_mouse() {
+     ui_state->update_focus(true, false);
+ }
+ 
++// In the stereo modes that give each eye half of the screen (side by side, cross-eye, top and
++// bottom), RT64's present queue shows the UI once in each half: squeezed into it, or, in full
++// side by side, laid out at half the window's width. Map the mouse from the half it is in back
++// to the UI's own full-window space, so the pointer acts on what is shown under it. The layout
++// is the one RT64 last presented the UI with, so the mapping follows what is on screen.
++static void remap_halved_stereo_mouse(SDL_Event& event) {
++    const RT64::RenderHookUILayout layout = RT64::GetRenderHookUILayout();
++    if (layout == RT64::RenderHookUILayout::Whole) {
++        return;
++    }
++
++    int32_t* x = nullptr;
++    int32_t* y = nullptr;
++    Uint32 window_id = 0;
++    switch (event.type) {
++    case SDL_EventType::SDL_MOUSEMOTION:
++        x = &event.motion.x;
++        y = &event.motion.y;
++        window_id = event.motion.windowID;
++        break;
++    case SDL_EventType::SDL_MOUSEBUTTONDOWN:
++    case SDL_EventType::SDL_MOUSEBUTTONUP:
++        x = &event.button.x;
++        y = &event.button.y;
++        window_id = event.button.windowID;
++        break;
++    default:
++        return;
++    }
++
++    SDL_Window* event_window = SDL_GetWindowFromID(window_id);
++    if (event_window == nullptr) {
++        event_window = window;
++    }
++    if (event_window == nullptr) {
++        return;
++    }
++
++    int width = 0;
++    int height = 0;
++    SDL_GetWindowSize(event_window, &width, &height);
++    if ((layout == RT64::RenderHookUILayout::SideBySide) && (width > 1)) {
++        const int half = width / 2;
++        *x = (std::min(*x, 2 * half - 1) % half) * 2;
++    }
++    else if ((layout == RT64::RenderHookUILayout::SideBySideFull) && (width > 1)) {
++        const int half = width / 2;
++        *x = std::min(*x, 2 * half - 1) % half;
++    }
++    else if ((layout == RT64::RenderHookUILayout::TopAndBottom) && (height > 1)) {
++        const int half = height / 2;
++        *y = (std::min(*y, 2 * half - 1) % half) * 2;
++    }
++}
++
++// The right eye's picture of the UI, drawn after the left eye's when the UI's layers have depth: the same
++// frame (the left draw did the input, the updates and the layout), shifted per layer by its depth.
++static void draw_hook_right_eye(plume::RenderCommandList* command_list, plume::RenderFramebuffer* framebuffer) {
++    std::lock_guard lock{ui_state_mutex};
++    if (!ui_state || !recompui::is_any_context_shown()) {
++        return;
++    }
++
++    ui_state->render_interface.set_eye(-1, RT64::GetRenderHookUIDepthScale());
++    ui_state->render_interface.start(command_list, framebuffer->getWidth(), framebuffer->getHeight());
++    ui_state->context->Render();
++    ui_state->render_interface.end(command_list, framebuffer);
++    ui_state->render_interface.set_eye(0, 0.0f);
++}
++
+ void draw_hook(plume::RenderCommandList* command_list, plume::RenderFramebuffer* swap_chain_framebuffer) {
++    if (RT64::GetRenderHookUIEye() == RT64::RenderHookUIEye::Right) {
++        draw_hook_right_eye(command_list, swap_chain_framebuffer);
++        return;
++    }
+ 
+     apply_background_input_mode();
+ 
+@@ -683,6 +758,8 @@ void draw_hook(plume::RenderCommandList* command_list, plume::RenderFramebuffer*
+     bool all_input_is_disabled = recompinput::all_input_disabled();
+ 
+     while (recompui::try_deque_event(cur_event)) {
++        // Before anything reads the event: mouse events reach RmlUi through more than one branch below.
++        remap_halved_stereo_mouse(cur_event);
+         bool context_capturing_input = recompui::is_context_capturing_input();
+         bool context_capturing_mouse = recompui::is_context_capturing_mouse();
+ 
+@@ -872,6 +949,9 @@ void draw_hook(plume::RenderCommandList* command_list, plume::RenderFramebuffer*
+         // Scale the UI based on the window size with 1080 vertical resolution as the reference point.
+         ui_state->context->SetDensityIndependentPixelRatio((height) / 1080.0f);
+ 
++        // In stereo the left eye is drawn first; the right eye's draw follows only if a layer had depth.
++        const bool left_eye = RT64::GetRenderHookUIEye() == RT64::RenderHookUIEye::Left;
++        ui_state->render_interface.set_eye(left_eye ? 1 : 0, left_eye ? RT64::GetRenderHookUIDepthScale() : 0.0f);
+         ui_state->render_interface.start(command_list, width, height);
+ 
+         static int prev_width = 0;
+@@ -886,6 +966,10 @@ void draw_hook(plume::RenderCommandList* command_list, plume::RenderFramebuffer*
+         ui_state->context->Update();
+         ui_state->context->Render();
+         ui_state->render_interface.end(command_list, swap_chain_framebuffer);
++        if (left_eye) {
++            RT64::SetRenderHookUIUsesDepth(ui_state->render_interface.used_depth());
++        }
++        ui_state->render_interface.set_eye(0, 0.0f);
+     }
+ }
+ 
+diff --git a/recompui/src/config/ui_config_option.cpp b/recompui/src/config/ui_config_option.cpp
+index 86428c9..82416dc 100644
+--- a/recompui/src/config/ui_config_option.cpp
++++ b/recompui/src/config/ui_config_option.cpp
+@@ -121,6 +121,8 @@ ConfigOptionEnum::ConfigOptionEnum(
+     name_label->set_margin_bottom(4.0f);
+ 
+     radio = context.create_element<Radio>(wrapper);
++    // Let the choices wrap onto further lines inside the row rather than overflow it (the 3D modes are eleven).
++    radio->set_max_width(100.0f, Unit::Percent);
+     radio->set_focus_callback([this](bool active) {
+         if (active) {
+             this->on_hover(this->option_id);
+diff --git a/recompui/src/elements/ui_radio.cpp b/recompui/src/elements/ui_radio.cpp
+index 7e5c18d..e705b52 100644
+--- a/recompui/src/elements/ui_radio.cpp
++++ b/recompui/src/elements/ui_radio.cpp
+@@ -128,6 +128,10 @@ namespace recompui {
+ 
+     Radio::Radio(ResourceId rid, Element *parent) : Container(rid, parent, FlexDirection::Row, JustifyContent::FlexStart, Events(EventType::Focus, EventType::Update, EventType::Enable)) {
+         set_gap(24.0f);
++        // A long list of choices (the 3D modes) wraps onto further lines instead of running past the edge and
++        // overlapping, with no extra gap between lines: each choice already carries its own padding.
++        set_flex_wrap(FlexWrap::Wrap);
++        set_row_gap(0.0f);
+         set_align_items(AlignItems::FlexStart);
+         // enable_focus();
+         set_as_navigation_container(NavigationType::Horizontal);
+diff --git a/recompui/src/elements/ui_style.cpp b/recompui/src/elements/ui_style.cpp
+index 99c8e61..f3c9fa5 100644
+--- a/recompui/src/elements/ui_style.cpp
++++ b/recompui/src/elements/ui_style.cpp
+@@ -837,6 +837,10 @@ namespace recompui {
+         set_or_add_transformation(Rml::Transforms::Translate2D(x, y, to_rml(unit)));
+     }
+ 
++    void Style::set_translate_z(float z, Unit unit) {
++        set_or_add_transformation(Rml::Transforms::TranslateZ(z, to_rml(unit)));
++    }
++
+     void Style::set_scale_2D(float scale_x, float scale_y) {
+         set_or_add_transformation(Rml::Transforms::Scale2D(scale_x, scale_y));
+     }
+diff --git a/recompui/src/elements/ui_style.h b/recompui/src/elements/ui_style.h
+index 3fe8e04..445c545 100644
+--- a/recompui/src/elements/ui_style.h
++++ b/recompui/src/elements/ui_style.h
+@@ -131,6 +131,10 @@ namespace recompui {
+         void set_translate_2D(float x, float y, Unit unit = Unit::Dp);
+         void set_scale_2D(float scale_x, float scale_y);
+         void set_rotation(float degrees);
++        // Moves the element toward the viewer (positive) or away from it (negative) in stereoscopic 3D:
++        // RT64 draws the UI once per eye and shifts the element sideways by this depth, scaled by the
++        // stereo separation. It does nothing outside stereo, and does not change how the element looks.
++        void set_translate_z(float z, Unit unit = Unit::Dp);
+         virtual void set_nav_auto(NavDirection dir);
+         virtual void set_nav_none(NavDirection dir);
+         virtual void set_nav(NavDirection dir, Element* element);
+diff --git a/recompui/src/renderer/rt64_render_context.cpp b/recompui/src/renderer/rt64_render_context.cpp
+index 1248389..a2515af 100644
+--- a/recompui/src/renderer/rt64_render_context.cpp
++++ b/recompui/src/renderer/rt64_render_context.cpp
+@@ -65,6 +65,7 @@ static std::atomic<uint64_t> stereo_config_packed{0};
+ //   bits [8]     autoConvergence on/off
+ //   bits [16:9]  ghostContrast slider (0..100, 100 = off)
+ //   bits [24:17] ghostBlackFloor slider (0..100, 0 = off)
++//   bits [31:25] 3D gamma, 100..200 biased by -100 (0 = off)
+ // Initialised with ghostContrast = 100 (the no-op) rather than an all-zero
+ // word: a zero contrast field would decode as a full squeeze to mid-grey if
+ // anything read this before the host pushed its first configuration.
+@@ -440,6 +441,7 @@ static void apply_pending_stereo_config(RT64::Application *app) {
+     app->userConfig.stereoHudDepth = hudDepth;
+     app->userConfig.stereoGhostContrast = (autoPacked >> 9) & 0xFFu;
+     app->userConfig.stereoGhostBlackFloor = (autoPacked >> 17) & 0xFFu;
++    app->userConfig.stereoGamma = 100u + ((autoPacked >> 25) & 0x7Fu);
+     app->userConfig.stereoAutoConvergence = autoConvergence ? 1u : 0u;
+     app->userConfig.stereoConvergenceManual = convergence;
+     // The packed slot is 8 unsigned bits and the comfort target is signed, so it
+@@ -477,6 +479,11 @@ void renderer::RT64Context::send_dummy_workload(uint32_t fb_address) {
+ 
+ void renderer::RT64Context::update_screen() {
+     check_refresh_rate_changes();
++    // Before the game starts (the launcher) no display list is ever sent, so send_dl never gets to hand the
++    // stereo settings to RT64 and the launcher would be drawn in mono. This runs on every screen update, in the
++    // launcher and in the game alike, on the same thread as send_dl, and does nothing while the settings are
++    // unchanged.
++    apply_pending_stereo_config(app.get());
+     app->updateScreen();
+ }
+ 
+@@ -626,7 +633,7 @@ bool renderer::RT64HighPrecisionFBEnabled() {
+     return high_precision_fb_enabled;
+ }
+ 
+-void renderer::set_stereo_config(RT64::UserConfiguration::StereoMode mode, uint32_t separation, uint32_t convergence, uint32_t hudDepth, bool autoConvergence, uint32_t autoConvergenceScale, uint32_t ghostContrast, uint32_t ghostBlackFloor) {
++void renderer::set_stereo_config(RT64::UserConfiguration::StereoMode mode, uint32_t separation, uint32_t convergence, uint32_t hudDepth, bool autoConvergence, uint32_t autoConvergenceScale, uint32_t ghostContrast, uint32_t ghostBlackFloor, uint32_t stereoGamma) {
+     separation = std::clamp<uint32_t>(separation, 0, 50);
+     // Hundredths of a convergence slider unit: 10 = 0.1, 2000 = 20.
+     //
+@@ -639,9 +646,10 @@ void renderer::set_stereo_config(RT64::UserConfiguration::StereoMode mode, uint3
+     autoConvergenceScale = std::clamp<uint32_t>(autoConvergenceScale, 0, 100);
+     ghostContrast = std::clamp<uint32_t>(ghostContrast, 0, 100);
+     ghostBlackFloor = std::clamp<uint32_t>(ghostBlackFloor, 0, 100);
++    stereoGamma = std::clamp<uint32_t>(stereoGamma, 100, 200) - 100u;
+     stereo_config_packed.store(pack_stereo_config(mode, separation, convergence, hudDepth), std::memory_order_relaxed);
+     const uint32_t autoPacked = (autoConvergence ? (1u << 8) : 0u) | (autoConvergenceScale & 0xFFu) |
+-        ((ghostContrast & 0xFFu) << 9) | ((ghostBlackFloor & 0xFFu) << 17);
++        ((ghostContrast & 0xFFu) << 9) | ((ghostBlackFloor & 0xFFu) << 17) | ((stereoGamma & 0x7Fu) << 25);
+     stereo_auto_packed.store(autoPacked, std::memory_order_relaxed);
+ }
+ 
+diff --git a/recompui/src/renderer/ui_renderer.cpp b/recompui/src/renderer/ui_renderer.cpp
+index 556df18..eedc586 100644
+--- a/recompui/src/renderer/ui_renderer.cpp
++++ b/recompui/src/renderer/ui_renderer.cpp
+@@ -123,6 +123,9 @@ class RmlRenderInterface_RT64_impl : public Rml::RenderInterfaceCompatibility {
+     plume::RenderMultisampling multisampling_ = plume::RenderMultisampling();
+     Rml::Matrix4f projection_mtx_ = Rml::Matrix4f::Identity();
+     Rml::Matrix4f transform_ = Rml::Matrix4f::Identity();
++    int eye_sign_ = 0;
++    float eye_depth_scale_ = 0.0f;
++    bool used_depth_ = false;
+     Rml::Matrix4f mvp_ = Rml::Matrix4f::Identity();
+     std::unordered_map<Rml::TextureHandle, TextureHandle> textures_{};
+     Rml::TextureHandle texture_count_ = 2; // Start at 1 to reserve texture 0 as the 1x1 pixel white texture
+@@ -584,7 +587,26 @@ public:
+     }
+ 
+     void recalculate_mvp() {
+-        mvp_ = projection_mtx_ * transform_;
++        Rml::Matrix4f transform = transform_;
++        if (eye_sign_ != 0) {
++            // An element's depth is the z its transform puts the origin at (Style::set_translate_z). Toward the
++            // viewer (positive) the left eye sees it shifted to the right and the right eye to the left.
++            const float depth = (transform_ * Rml::Vector4f(0.0f, 0.0f, 0.0f, 1.0f)).z;
++            if (depth != 0.0f) {
++                used_depth_ = true;
++                transform = Rml::Matrix4f::Translate(float(eye_sign_) * eye_depth_scale_ * depth, 0.0f, 0.0f) * transform_;
++            }
++        }
++        mvp_ = projection_mtx_ * transform;
++    }
++
++    void set_eye(int eye_sign, float depth_scale) {
++        eye_sign_ = eye_sign;
++        eye_depth_scale_ = depth_scale;
++    }
++
++    bool used_depth() const {
++        return used_depth_;
+     }
+ 
+     void start(plume::RenderCommandList* list, int image_width, int image_height) {
+@@ -614,6 +636,9 @@ public:
+         window_height_ = image_height;
+ 
+         projection_mtx_ = Rml::Matrix4f::ProjectOrtho(0.0f, float(image_width), float(image_height), 0.0f, -10000, 10000);
++        // Nothing is transformed until RmlUi says so, and nothing has been drawn with depth yet.
++        transform_ = Rml::Matrix4f::Identity();
++        used_depth_ = false;
+         recalculate_mvp();
+ 
+         // Flush any pending image data so placeholder textures get replaced.
+@@ -765,6 +790,16 @@ void recompui::RmlRenderInterface_RT64::end(plume::RenderCommandList* list, plum
+     impl->end(list, framebuffer);
+ }
+ 
++void recompui::RmlRenderInterface_RT64::set_eye(int eye_sign, float depth_scale) {
++    if (impl) {
++        impl->set_eye(eye_sign, depth_scale);
++    }
++}
++
++bool recompui::RmlRenderInterface_RT64::used_depth() const {
++    return impl ? impl->used_depth() : false;
++}
++
+ void recompui::RmlRenderInterface_RT64::queue_image_from_bytes_file(const std::string &src, const std::vector<char> &bytes) {
+     assert(static_cast<bool>(impl));
+ 
+diff --git a/recompui/src/renderer/ui_renderer.h b/recompui/src/renderer/ui_renderer.h
+index 99912a3..e8c641a 100644
+--- a/recompui/src/renderer/ui_renderer.h
++++ b/recompui/src/renderer/ui_renderer.h
+@@ -30,6 +30,11 @@ namespace recompui {
+         
+         void start(plume::RenderCommandList* list, int image_width, int image_height);
+         void end(plume::RenderCommandList* list, plume::RenderFramebuffer* framebuffer);
++        // Stereo: which eye the UI is being drawn for (-1 right, 0 none, +1 left) and the pixels the
++        // picture shifts per pixel of an element's depth (Style::set_translate_z). used_depth() says
++        // whether any element drawn since start() had depth.
++        void set_eye(int eye_sign, float depth_scale);
++        bool used_depth() const;
+         void queue_image_from_bytes_file(const std::string &src, const std::vector<char> &bytes);
+         void queue_image_from_bytes_rgba32(const std::string &src, const std::vector<char> &bytes, uint32_t width, uint32_t height);
+     };
