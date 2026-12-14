@@ -40,6 +40,7 @@
 #include "donk_config.h"
 #include "donk_sound.h"
 #include "donk_draw.h"
+#include "donk_monitor.h"
 #include "donk_support.h"
 #include "donk_game.h"
 #include "donk_launcher.h"
@@ -260,6 +261,7 @@ ultramodern::renderer::WindowHandle create_window(ultramodern::gfx_callbacks_t::
 void update_gfx(void*) {
     recompinput::handle_events();
     dk64::poll_stereo_hotkeys();
+    dk64::monitor::poll(window);
 }
 
 static SDL_AudioCVT audio_convert;

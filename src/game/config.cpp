@@ -8,6 +8,7 @@
 #include <cmath>
 #include "donk_sound.h"
 #include "donk_draw.h"
+#include "donk_monitor.h"
 #include "donk_support.h"
 #include "ultramodern/config.hpp"
 #include "librecomp/files.hpp"
@@ -697,6 +698,7 @@ void dk64::init_config() {
 
     auto &graphics_config = recompui::config::create_graphics_tab();
     add_graphics_options(graphics_config);
+    dk64::monitor::add_graphics_options(graphics_config);
 
     set_control_defaults();
     set_control_descriptions();
