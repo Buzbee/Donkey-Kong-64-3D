@@ -42,6 +42,8 @@ struct AnimatedSvg {
 
 struct LauncherContext {
     AnimatedSvg isles_svg;
+    // The brown rock the face sits on: the island, the shore and the small rock, one layer behind the face.
+    AnimatedSvg isles_land_svg;
     AnimatedSvg logo_d_svg;
     AnimatedSvg logo_k_svg;
     AnimatedSvg logo_64_svg;
@@ -126,6 +128,8 @@ namespace launcher_depth {
     constexpr float sky = -30.0f;
     constexpr float clouds[] = { -70.0f, -50.0f, -60.0f };
     constexpr float isles = 20.0f;
+    // The island and shore sit behind the face, farther from the viewer.
+    constexpr float isles_land = -10.0f;
     // The translucent strip over the water at the bottom moves with the isles.
     constexpr float water = 20.0f;
     constexpr float logo_letters = 75.0f;
@@ -229,6 +233,8 @@ void dk64::launcher_animation_setup(recompui::LauncherMenu *menu) {
     launcher_context.cloud_svgs[0] = create_animated_svg(context, background_container, "Cloud1.svg", 461.0f, 154.0f, launcher_depth::clouds[0]);
     launcher_context.cloud_svgs[1] = create_animated_svg(context, background_container, "Cloud3.svg", 295.0f, 167.0f, launcher_depth::clouds[1]);
     launcher_context.cloud_svgs[2] = create_animated_svg(context, background_container, "Cloud1.svg", 461.0f, 154.0f, launcher_depth::clouds[2]);
+    // The land is created first so it draws behind the face.
+    launcher_context.isles_land_svg = create_animated_svg(context, launcher_context.wrapper, "DkIslesLand.svg", 1920.0f, 1920.0f, launcher_depth::isles_land);
     launcher_context.isles_svg = create_animated_svg(context, launcher_context.wrapper, "DkIsles.svg", 1920.0f, 1920.0f, launcher_depth::isles);
 
     launcher_context.logo_64_svg = create_animated_svg(context, background_container, "logo_64.svg", 336, 283, launcher_depth::logo_letters);
@@ -297,6 +303,14 @@ void dk64::launcher_animation_setup(recompui::LauncherMenu *menu) {
     launcher_context.isles_svg.position_animation.loop_keyframe_index = 2;
     launcher_context.isles_svg.position_animation.interpolation_method = InterpolationMethod::Smootherstep;
     launcher_context.isles_svg.rotation_animation.interpolation_method = InterpolationMethod::Smootherstep;
+
+    // The land layer moves exactly as the face does.
+    launcher_context.isles_land_svg.position_keyframes = launcher_context.isles_svg.position_keyframes;
+    launcher_context.isles_land_svg.scale_keyframes = launcher_context.isles_svg.scale_keyframes;
+    launcher_context.isles_land_svg.rotation_keyframes = launcher_context.isles_svg.rotation_keyframes;
+    launcher_context.isles_land_svg.position_animation.loop_keyframe_index = launcher_context.isles_svg.position_animation.loop_keyframe_index;
+    launcher_context.isles_land_svg.position_animation.interpolation_method = launcher_context.isles_svg.position_animation.interpolation_method;
+    launcher_context.isles_land_svg.rotation_animation.interpolation_method = launcher_context.isles_svg.rotation_animation.interpolation_method;
 
     const float pop_to_top_duration = 0.2f;
     const float pop_to_end_duration = 0.1f;
@@ -410,6 +424,7 @@ void dk64::launcher_animation_update(recompui::LauncherMenu *menu) {
     constexpr float isles_left_margin = 43.0f;
     constexpr float isles_left_offset = 917.0f;
     const float isles_extra_x = std::max(0.0f, isles_left_margin - (bg_width / 2.0f - isles_left_offset));
+    update_animated_svg(launcher_context.isles_land_svg, delta_time, bg_width, bg_height, isles_extra_x);
     update_animated_svg(launcher_context.isles_svg, delta_time, bg_width, bg_height, isles_extra_x);
     update_animated_svg(launcher_context.logo_64_svg, delta_time, bg_width, bg_height);
     update_animated_svg(launcher_context.logo_k_svg, delta_time, bg_width, bg_height);
