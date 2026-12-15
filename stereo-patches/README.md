@@ -38,3 +38,7 @@ newer than Banjo's: three hunks needed merging by hand (the `stereoGamma` field,
 visible-span code, and the packed stereo word in `set_stereo_config`).
 
 To change one: apply it, edit, and write it again with `git diff` in the submodule.
+
+* `rt64_stereo_fallback_target.patch` over `lib/rt64`, applied after the extras: when a workload has no interpolation target
+  (the first frames after a start, or a screen the game presents in a way RT64 cannot interpolate, such as the Nintendo
+  logo), the right eye is drawn into the color image the workload drew last, so that eye is no longer left empty.
