@@ -38,3 +38,8 @@ newer than Banjo's: three hunks needed merging by hand (the `stereoGamma` field,
 visible-span code, and the packed stereo word in `set_stereo_config`).
 
 To change one: apply it, edit, and write it again with `git diff` in the submodule.
+
+* `RecompFrontend_async_mod_discovery.patch` over `lib/RecompFrontend`, applied after the stereo one: the Find Mods tab fetches
+  its mod list on a worker thread, half a second after the tab is built, instead of in the tab's constructor. Moving
+  across the config tabs no longer waits for the network, and a tab passed in a moment never sends the request. The worker
+  applies the list with the config context open and only if the panel still exists.

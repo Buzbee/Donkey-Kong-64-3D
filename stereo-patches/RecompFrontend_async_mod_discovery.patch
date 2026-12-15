@@ -1,0 +1,128 @@
+diff --git a/recompui/src/composites/ui_mod_discovery.h b/recompui/src/composites/ui_mod_discovery.h
+index b3bff16..ca31447 100644
+--- a/recompui/src/composites/ui_mod_discovery.h
++++ b/recompui/src/composites/ui_mod_discovery.h
+@@ -9,6 +9,7 @@
+ #include "elements/ui_scroll_container.h"
+ #include "elements/ui_text_input.h"
+ 
++#include <atomic>
+ #include <filesystem>
+ #include <functional>
+ #include <memory>
+@@ -125,6 +126,10 @@ namespace recompui
+         int thumbnail_viewport_retry_frames = 0;
+         bool is_loading = false;
+         bool fetch_completed = false;
++        // The list is fetched on a worker thread, which applies it with this context open. The flag tells
++        // the worker the panel is gone (the user left the tab) so it never touches it.
++        ContextId fetch_context;
++        std::shared_ptr<std::atomic<bool>> panel_alive = std::make_shared<std::atomic<bool>>(true);
+     };
+     class ElementModDownloads : public Rml::Element
+     {
+diff --git a/recompui/src/composites/ui_mod_discovery_ui.cpp b/recompui/src/composites/ui_mod_discovery_ui.cpp
+index 8d442e6..7cdd1b1 100644
+--- a/recompui/src/composites/ui_mod_discovery_ui.cpp
++++ b/recompui/src/composites/ui_mod_discovery_ui.cpp
+@@ -5,7 +5,9 @@
+ #include "ui_utils.h"
+ 
+ #include <algorithm>
++#include <atomic>
+ #include <cctype>
++#include <chrono>
+ #include <thread>
+ 
+ extern std::vector<recomp::GameEntry> supported_games;
+@@ -221,12 +223,19 @@ namespace recompui
+         sort_name_button->set_nav(NavDirection::Up, search_input);
+         search_input->set_nav(NavDirection::Down, sort_name_button);
+ 
++        fetch_context = context;
+         fetch_discovery_data();
+     }
+ 
+-    ModDownloadsPanel::~ModDownloadsPanel() {}
++    ModDownloadsPanel::~ModDownloadsPanel()
++    {
++        // Whoever holds the context destroys this; the worker checks the flag with the context open.
++        panel_alive->store(false);
++    }
+ 
+-    // Fetches discovery JSON and refreshes rendered entries.
++    // Fetches discovery JSON and refreshes rendered entries. The request runs on a worker thread, so building this tab
++    // (or scrolling past it between the others) does not stall the menu while the network answers. It starts after a
++    // short wait: a tab passed in a moment is gone by then and never sends the request.
+     void ModDownloadsPanel::fetch_discovery_data()
+     {
+         if (is_loading)
+@@ -237,23 +246,52 @@ namespace recompui
+         mod_list_container->clear_children();
+         mod_entries.clear();
+ 
+-        try
+-        {
+-            std::string discovery_url = get_discovery_url();
+-            if (discovery_url.empty())
+-                throw std::runtime_error("No discovery URL configured for this game");
+-            std::string json_data = http_fetch_string(discovery_url);
+-            std::vector<DiscoveryMod> mods = parse_discovery_json(json_data);
+-            fetched_mods = mods;
+-            load_discovery_mods(fetched_mods);
+-        }
+-        catch (const std::exception &e)
+-        {
+-            status_label->set_text("Failed to load discovery data: " +
+-                                   std::string(e.what()));
+-        }
++        const std::string discovery_url = get_discovery_url();
++        const ContextId context = fetch_context;
++        const std::shared_ptr<std::atomic<bool>> alive = panel_alive;
++
++        std::thread([this, discovery_url, context, alive]()
++                    {
++            std::this_thread::sleep_for(std::chrono::milliseconds(500));
++            if (!alive->load())
++                return;
+ 
+-        is_loading = false;
++            std::string json_data;
++            std::string error;
++            try
++            {
++                if (discovery_url.empty())
++                    throw std::runtime_error("No discovery URL configured for this game");
++                json_data = http_fetch_string(discovery_url);
++            }
++            catch (const std::exception &e)
++            {
++                error = e.what();
++            }
++
++            // The panel's elements belong to the context: change them only with it open, and only if the panel is
++            // still there (it cannot be destroyed while this thread holds the context).
++            ContextId worker_context = context;
++            const bool opened = worker_context.open_if_not_already();
++            if (alive->load())
++            {
++                try
++                {
++                    if (!error.empty())
++                        throw std::runtime_error(error);
++                    fetched_mods = parse_discovery_json(json_data);
++                    load_discovery_mods(fetched_mods);
++                }
++                catch (const std::exception &e)
++                {
++                    status_label->set_text("Failed to load discovery data: " + std::string(e.what()));
++                }
++
++                is_loading = false;
++            }
++            if (opened)
++                worker_context.close(); })
++            .detach();
+     }
+ 
+     void ModDownloadsPanel::refresh_discovery_mods()

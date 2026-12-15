@@ -82,6 +82,7 @@ function(apply_stereo_patch repo_dir patch_file)
 endfunction()
 apply_stereo_patch(${CMAKE_SOURCE_DIR}/lib/rt64 ${CMAKE_SOURCE_DIR}/stereo-patches/rt64_stereo_extras.patch)
 apply_stereo_patch(${CMAKE_SOURCE_DIR}/lib/RecompFrontend ${CMAKE_SOURCE_DIR}/stereo-patches/RecompFrontend_stereo_extras.patch)
+apply_stereo_patch(${CMAKE_SOURCE_DIR}/lib/RecompFrontend ${CMAKE_SOURCE_DIR}/stereo-patches/RecompFrontend_async_mod_discovery.patch)
 apply_stereo_patch(${CMAKE_SOURCE_DIR}/lib/N64ModernRuntime ${CMAKE_SOURCE_DIR}/stereo-patches/N64ModernRuntime_hud_16x10.patch)
 
 # LeiaSR SDK — Windows-only, used by rt64's DX12 path for stereo weaving.
