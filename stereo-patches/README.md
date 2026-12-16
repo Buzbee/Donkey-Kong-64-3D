@@ -43,3 +43,7 @@ To change one: apply it, edit, and write it again with `git diff` in the submodu
   its mod list on a worker thread, half a second after the tab is built, instead of in the tab's constructor. Moving
   across the config tabs no longer waits for the network, and a tab passed in a moment never sends the request. The worker
   applies the list with the config context open and only if the panel still exists.
+
+* `rt64_stereo_fallback_target.patch` over `lib/rt64`, applied after the extras: when a workload has no interpolation target
+  (the first frames after a start, or a screen the game presents in a way RT64 cannot interpolate, such as the Nintendo
+  logo), the right eye is drawn into the color image the workload drew last, so that eye is no longer left empty.
