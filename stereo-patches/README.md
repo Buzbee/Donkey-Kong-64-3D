@@ -47,3 +47,10 @@ To change one: apply it, edit, and write it again with `git diff` in the submodu
 * `rt64_stereo_fallback_target.patch` over `lib/rt64`, applied after the extras: when a workload has no interpolation target
   (the first frames after a start, or a screen the game presents in a way RT64 cannot interpolate, such as the Nintendo
   logo), the right eye is drawn into the color image the workload drew last, so that eye is no longer left empty.
+
+## N64ModernRuntime_save_states.patch
+
+The runtime's save-state module (ultramodern/save_states.hpp and librecomp/save_states.hpp) and the clock, timer and
+event hooks it needs, applied by CMakeLists.txt after N64ModernRuntime_hud_16x10.patch. The Graphics tab's Save States
+option (src/game/save_states.cpp) uses it: F5 saves to the current slot, F7 loads it and F6 picks the next slot (1 to 9);
+on a gamepad, both triggers save, both bumpers load, and Back with the D-pad right picks the next slot.

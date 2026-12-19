@@ -41,6 +41,8 @@
 #include "donk_sound.h"
 #include "donk_draw.h"
 #include "donk_monitor.h"
+#include "donk_save_states.h"
+#include "donk_notices.h"
 #include "donk_support.h"
 #include "donk_game.h"
 #include "donk_launcher.h"
@@ -262,6 +264,8 @@ void update_gfx(void*) {
     recompinput::handle_events();
     dk64::poll_stereo_hotkeys();
     dk64::monitor::poll(window);
+    dk64::save_states::poll();
+    dk64::notices::update();
 }
 
 static SDL_AudioCVT audio_convert;
@@ -897,6 +901,7 @@ int main(int argc, char** argv) {
     };
 
     recomp::start(cfg);
+    dk64::save_states::wait_for_writes();
 
     NFD_Quit();
 
