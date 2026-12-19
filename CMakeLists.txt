@@ -87,6 +87,8 @@ apply_stereo_patch(${CMAKE_SOURCE_DIR}/lib/RecompFrontend ${CMAKE_SOURCE_DIR}/st
 apply_stereo_patch(${CMAKE_SOURCE_DIR}/lib/N64ModernRuntime ${CMAKE_SOURCE_DIR}/stereo-patches/N64ModernRuntime_hud_16x10.patch)
 # Save states (F5, F6, F7) need the runtime's own save-state module, which upstream N64ModernRuntime does not have.
 apply_stereo_patch(${CMAKE_SOURCE_DIR}/lib/N64ModernRuntime ${CMAKE_SOURCE_DIR}/stereo-patches/N64ModernRuntime_save_states.patch)
+# ...and the code sections the game has loaded, which the runtime keeps outside the game's memory.
+apply_stereo_patch(${CMAKE_SOURCE_DIR}/lib/N64ModernRuntime ${CMAKE_SOURCE_DIR}/stereo-patches/N64ModernRuntime_save_states_overlays.patch)
 
 # LeiaSR SDK — Windows-only, used by rt64's DX12 path for stereo weaving.
 # Vendored through the bo3b/SR-lib submodule, whose CMakeLists locates the

@@ -1,0 +1,149 @@
+diff --git a/librecomp/include/librecomp/overlays.hpp b/librecomp/include/librecomp/overlays.hpp
+index 3169003..eb16874 100644
+--- a/librecomp/include/librecomp/overlays.hpp
++++ b/librecomp/include/librecomp/overlays.hpp
+@@ -1,6 +1,7 @@
+ #ifndef __RECOMP_OVERLAYS_H__
+ #define __RECOMP_OVERLAYS_H__
+ 
++#include <vector>
+ #include <cstdint>
+ #include <cstddef>
+ #include <string>
+@@ -50,6 +51,16 @@ namespace recomp {
+         // thread's calls through the game's code.)
+         bool find_loaded_function(uint32_t vram, uint32_t& func_vram, uint32_t& func_rom, uint32_t& func_size);
+ 
++        // The code sections the game has loaded, as the program holds them (not in the game's memory): where each is
++        // and which it is. A save state keeps them and puts them back, so the program's function table matches the
++        // game's memory after a load.
++        struct LoadedOverlay {
++            int32_t ram_addr;
++            uint32_t section_table_index;
++        };
++        std::vector<LoadedOverlay> get_loaded_overlays();
++        void set_loaded_overlays(const std::vector<LoadedOverlay>& overlays);
++
+         struct BasePatchedFunction {
+             size_t patch_section;
+             size_t function_index;
+diff --git a/librecomp/src/overlays.cpp b/librecomp/src/overlays.cpp
+index 274c56a..896264d 100644
+--- a/librecomp/src/overlays.cpp
++++ b/librecomp/src/overlays.cpp
+@@ -206,6 +206,32 @@ bool recomp::overlays::find_loaded_function(uint32_t vram, uint32_t& func_vram,
+     return false;
+ }
+ 
++std::vector<recomp::overlays::LoadedOverlay> recomp::overlays::get_loaded_overlays() {
++    std::vector<LoadedOverlay> out;
++    out.reserve(loaded_sections.size());
++    for (const LoadedSection& loaded : loaded_sections) {
++        out.push_back({ loaded.loaded_ram_addr, (uint32_t)loaded.section_table_index });
++    }
++    return out;
++}
++
++void recomp::overlays::set_loaded_overlays(const std::vector<LoadedOverlay>& overlays) {
++    // Unload what is loaded now, then load what was loaded then, in the order it was.
++    for (const LoadedSection& loaded : loaded_sections) {
++        const SectionTableEntry& section = sections_info.code_sections[loaded.section_table_index];
++        for (size_t func_index = 0; func_index < section.num_funcs; func_index++) {
++            func_map.erase(section.funcs[func_index].offset + loaded.loaded_ram_addr);
++        }
++        section_addresses[section.index] = section.ram_addr;
++    }
++    loaded_sections.clear();
++    for (const LoadedOverlay& overlay : overlays) {
++        if (overlay.section_table_index < sections_info.num_code_sections) {
++            load_overlay(overlay.section_table_index, overlay.ram_addr);
++        }
++    }
++}
++
+ extern "C" void load_overlays(uint32_t rom, int32_t ram_addr, uint32_t size) {
+     // Search for the first section that's included in the loaded rom range
+     // Sections were sorted by `init_overlays` so we can use the bounds functions
+diff --git a/librecomp/src/save_states.cpp b/librecomp/src/save_states.cpp
+index 305c99a..4b1a4c9 100644
+--- a/librecomp/src/save_states.cpp
++++ b/librecomp/src/save_states.cpp
+@@ -16,6 +16,8 @@
+ //   the game's memory: its size (u32), then the memory as the program holds it
+ //   from layout 5, the memory just above it where the game's patches keep their data (patch_memory_start, 8MB):
+ //     its size (u32), then the memory
++//   from layout 6, the code sections the game has loaded (overlays.hpp): how many (u32), then each one's address (i32)
++//     and section (u32)
+ 
+ #include <algorithm>
+ #include <cinttypes>
+@@ -33,7 +35,7 @@
+ 
+ namespace {
+     constexpr char magic[4] = { 'R', 'C', 'S', 'T' };
+-    constexpr uint32_t layout_version = 5;
++    constexpr uint32_t layout_version = 6;
+     // The oldest layout this one reads (3 has no timeline or RSP memory).
+     constexpr uint32_t oldest_layout_version = 3;
+     // librecomp/rsp.hpp's dmem.
+@@ -141,6 +143,8 @@ namespace {
+         uint32_t memory_size = 0;
+         const uint8_t* patch_memory = nullptr;
+         uint32_t patch_memory_size = 0;
++        bool has_overlays = false;
++        std::vector<recomp::overlays::LoadedOverlay> overlays;
+     };
+ 
+     bool parse(std::span<const uint8_t> data, ParsedState& out, std::string& error) {
+@@ -196,6 +200,24 @@ namespace {
+                 return false;
+             }
+         }
++        if (version >= 6) {
++            const uint32_t count = in.get<uint32_t>();
++            if (!in.ok || count > 100000) {
++                error = "it's cut short or damaged";
++                return false;
++            }
++            for (uint32_t i = 0; i < count && in.ok; i++) {
++                recomp::overlays::LoadedOverlay overlay{};
++                overlay.ram_addr = in.get<int32_t>();
++                overlay.section_table_index = in.get<uint32_t>();
++                out.overlays.push_back(overlay);
++            }
++            if (!in.ok) {
++                error = "it's cut short or damaged";
++                return false;
++            }
++            out.has_overlays = true;
++        }
+         return true;
+     }
+ 
+@@ -363,6 +385,16 @@ bool recomp::save_states::capture(uint8_t* rdram, std::vector<uint8_t>& out, std
+     // state that took the game's memory without it would load a game whose patches remember another moment.
+     w.put(patch_memory_size);
+     w.put_bytes(rdram + (patch_memory_start - 0x80000000u), patch_memory_size);
++    // The code the game has loaded is in the program's tables, not in its memory (a game that loads code as it plays
++    // would call, after a load, the functions of the code it had loaded at another moment).
++    {
++        const std::vector<recomp::overlays::LoadedOverlay> overlays = recomp::overlays::get_loaded_overlays();
++        w.put((uint32_t)overlays.size());
++        for (const recomp::overlays::LoadedOverlay& overlay : overlays) {
++            w.put(overlay.ram_addr);
++            w.put(overlay.section_table_index);
++        }
++    }
+     // Each thread's OSThread holds its native context (this run's address, of no use elsewhere, which a state sent to
+     // another machine shouldn't tell): blank in the state, and put back on a load (restore_thread_link).
+     for (const ThreadInfo& thread : threads) {
+@@ -427,6 +459,9 @@ recomp::save_states::LoadResult recomp::save_states::restore(uint8_t* rdram, std
+     if (state.patch_memory != nullptr) {
+         std::memcpy(rdram + (patch_memory_start - 0x80000000u), state.patch_memory, state.patch_memory_size);
+     }
++    if (state.has_overlays) {
++        recomp::overlays::set_loaded_overlays(state.overlays);
++    }
+     for (const SavedThread& saved : state.threads) {
+         restore_thread_link(rdram, saved.thread);
+     }
