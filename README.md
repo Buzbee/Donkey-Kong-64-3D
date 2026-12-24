@@ -67,6 +67,9 @@ Any aspect ratio is supported, with most effects modded to work correctly in wid
 #### Additional Control Options
 Customize your experience by setting your stick deadzone to your liking, as well as adjusting the X and Y axis inversion for aiming.
 
+#### GLideN64 Texture Packs (.htc, .hts)
+Put a GLideN64 texture cache or storage (`.htc` or `.hts`) in the mods folder, or install it from the Mods menu. When the launcher opens (and when the Mods menu rescans), a prompt offers to convert it into a texture pack: optionally upscaled 2x or 4x (bicubic), as a texture pack folder or an `.rtz` file. A converted pack uses Rice texture names, and RT64 works out each texture's Rice hash as the game loads it, so the pack needs no dumped database. `tools/texture_packs/` converts the same packs from the command line.
+
 #### Stereoscopic 3D
 The Graphics tab can draw the game in 3D: Side by Side, Side by Side (Full) for a 32:9 window or full-SbS glasses, Top and Bottom, Cross-eye, Row, Column and Checkerboard interlaced (with the eyes swapped for Row), Anaglyph and Leia SR. Separation, Convergence, HUD Depth, Auto Convergence, the ghost reduction settings and 3D Gamma are options, and the launcher's artwork sits at different depths. While a 3D mode is on, Ctrl with Left/Right changes the separation, with Up/Down the convergence and with Page Up/Page Down the HUD depth; Alt takes steps five times as big.
 

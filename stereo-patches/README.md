@@ -61,3 +61,12 @@ A Hotkeys section on the Controls tab (`GameInput::SAVE_STATE`, `LOAD_STATE`, `N
 N64's, with their descriptions and defaults: F5, F7 and F6 on the keyboard, and on a controller both triggers, both
 bumpers, and the left stick's click with the D-pad right). The two controller slots of an action are one two-button
 combo; src/game/save_states.cpp reads them, with the three combo options of the Graphics tab (Together, or Hold First).
+
+## rt64_rice_hash_live_matching.patch and RecompFrontend_game_file_extensions.patch
+
+GLideN64 texture packs (`.htc`, `.hts`), applied by CMakeLists.txt after the launcher hover patch. The rt64 patch works out
+each texture's Rice name as the game loads it and uses the pack's file for it when the pack's `rt64.json` has
+`"autoPath": "rice"`. The RecompFrontend patch adds `recompui::register_mod_file_extension` and
+`register_mod_scan_callback`, so the Mods menu installer copies `.htc` and `.hts` files in and calls the game before the
+menu rescans. `src/game/gliden64_packs.cpp` is the game's side: it converts a pack, with prompts, into a Rice-named PNG pack
+with an `rt64.json`.
