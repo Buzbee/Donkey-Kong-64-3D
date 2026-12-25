@@ -1,3 +1,6 @@
+#include <cstdint>
+#include <cstring>
+#include <cstdio>
 #include <algorithm>
 #include <cmath>
 
@@ -617,4 +620,17 @@ extern "C" void osViGetCurrentMode_recomp(uint8_t* rdram, recomp_context* ctx) {
     }
 
     ctx->r2 = MEM_BU(0x3, modep);
+}
+
+// Calibration log for the Gloomy Galleon cannonball (us.toml's hook on func_global_asm_806960A4 calls this once a
+// frame for each ball in the air): its position, speeds and heading, to compare a real shot with the cannon
+// reticle's prediction. Temporary. A word in RDRAM is read as it is, a halfword with its address xor 2.
+extern "C" void dk64_cannonball_log(uint8_t* rdram) {
+    auto word = [&](uint32_t addr) { return *reinterpret_cast<uint32_t*>(rdram + (addr & 0x7FFFFFFFu)); };
+    auto half = [&](uint32_t addr) { return *reinterpret_cast<uint16_t*>(rdram + ((addr & 0x7FFFFFFFu) ^ 2u)); };
+    auto real = [&](uint32_t addr) { uint32_t w = word(addr); float f; std::memcpy(&f, &w, 4); return f; };
+    const uint32_t actor = word(0x807FBB40u);
+    std::fprintf(stderr, "[cannonball] t=%u pos=%.2f %.2f %.2f vy=%.3f fwd=%.3f yaw=%d flags=%04x\n",
+        word(0x8076A068u), real(actor + 0x7C), real(actor + 0x80), real(actor + 0x84), real(actor + 0xC0),
+        real(actor + 0xB8), (int)(int16_t)half(actor + 0xEE), (unsigned)half(actor + 0x6A));
 }
