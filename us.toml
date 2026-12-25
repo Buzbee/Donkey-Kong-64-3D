@@ -39,6 +39,23 @@ text = """{
 }"""
 before_vram = 0x80000734
 
+# Calibration log for the Gloomy Galleon cannonball (func_global_asm_806960A4
+# runs once a frame for each ball in the air). One line a frame with the
+# ball's position, speeds and heading, so a shot's real path can be compared
+# with the one the cannon reticle predicts. Temporary: removed once the
+# reticle's constants are settled.
+[[patches.hook]]
+func = "func_global_asm_806960A4"
+text = """
+{
+    int32_t a = (int32_t)MEM_W(0, (int32_t)0x807FBB40);
+    auto f32at = [&](int32_t off) { int32_t w = (int32_t)MEM_W(off, a); float v; memcpy(&v, &w, 4); return v; };
+    fprintf(stderr, "[cannonball] t=%u pos=%.2f %.2f %.2f vy=%.3f fwd=%.3f yaw=%d flags=%04x\\n",
+        (unsigned)MEM_W(0, (int32_t)0x8076A068), f32at(0x7C), f32at(0x80), f32at(0x84), f32at(0xC0), f32at(0xB8),
+        (int)(int16_t)MEM_H(0xEE, a), (unsigned)(uint16_t)MEM_H(0x6A, a));
+}
+"""
+
 [[patches.hook]]
 func = "func_global_asm_8060B140"
 text = "load_dk64_overlay(ctx->r4, 0, 0);"
