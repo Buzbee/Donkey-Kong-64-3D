@@ -633,7 +633,7 @@ extern "C" void osViGetCurrentMode_recomp(uint8_t* rdram, recomp_context* ctx) {
 // func_global_asm_806960A4): its position, speeds and heading, to compare a real shot with the cannon reticle's
 // prediction. One line for each permanent flag the game sets (the hook on setFlag): to find which flags the cannon
 // game's banana and cannonball use. A word in RDRAM is read as it is, a halfword with its address xor 2.
-static std::atomic<uint32_t> g_hook_calls[4];
+static std::atomic<uint32_t> g_hook_calls[6];
 
 static FILE* cannon_log_file() {
     // In the app's folder (where the config and saves are), not the working directory, which depends on how the game
@@ -654,15 +654,15 @@ void dk64_cannon_log_start() {
     // How many times each hook has run, every few seconds while that changes: tells hooks that never run from hooks
     // whose lines are filtered out.
     std::thread([]() {
-        uint32_t last[4] = {};
+        uint32_t last[6] = {};
         for (;;) {
             std::this_thread::sleep_for(std::chrono::seconds(3));
-            uint32_t now[4];
+            uint32_t now[6];
             bool changed = false;
-            for (int i = 0; i < 4; i++) { now[i] = g_hook_calls[i]; changed |= now[i] != last[i]; last[i] = now[i]; }
+            for (int i = 0; i < 6; i++) { now[i] = g_hook_calls[i]; changed |= now[i] != last[i]; last[i] = now[i]; }
             if (changed) {
                 if (FILE* f = cannon_log_file()) {
-                    std::fprintf(f, "[hooks] cannonball=%u setFlag=%u isFlagSet=%u spawnActor=%u\n", now[0], now[1], now[2], now[3]);
+                    std::fprintf(f, "[hooks] cannonball=%u setFlag=%u isFlagSet=%u spawnActor=%u cannonRoutine=%u renderActor73=%u\n", now[0], now[1], now[2], now[3], now[4], now[5]);
                     std::fflush(f);
                 }
             }
@@ -696,7 +696,8 @@ extern "C" void dk64_cannonball_log(uint8_t* rdram) {
 // 0x8074E808. The shot starts at the muzzle and moves by (fwd*sin, vy, fwd*cos)*0.025 a frame, then loses 2.5 of vy
 // (the first frame included, 6 logged shots matched to 0.012). Logs the predicted flight at most twice a second, to
 // compare with the [cannonball] lines of the shot that follows. Temporary.
-extern "C" void dk64_cannon_aim_log(uint8_t* rdram) {
+static void cannon_aim_log(uint8_t* rdram, int counter) {
+    g_hook_calls[counter]++;
     FILE* log = cannon_log_file();
     if (log == nullptr) {
         return;
@@ -741,6 +742,21 @@ extern "C" void dk64_cannon_aim_log(uint8_t* rdram) {
     std::fprintf(log, "[aim] t=%u mode=%d yaw=%d pitch=%.2f speed=%.1f cam=%.1f,%.1f,%.1f -> %s at %.1f %.1f %.1f\n",
         frame, mode, yaw, pitch * 57.29577951308232, speed, dx, dy, dz, what, hx, hy, hz);
     std::fflush(log);
+}
+
+extern "C" void dk64_cannon_aim_log(uint8_t* rdram) { cannon_aim_log(rdram, 4); }
+
+// The same from renderActor (run for every actor each frame; a0 is the actor): only the Galleon cannon's (actor id 73,
+// at +0x58) counts, in case the cannon's own routine's hook never runs.
+extern "C" void dk64_cannon_render_log(uint8_t* rdram, recomp_context* ctx) {
+    const uint32_t actor = (uint32_t)ctx->r4;
+    if (actor < 0x80000000u || actor >= 0x80800000u) {
+        return;
+    }
+    const uint16_t id = *reinterpret_cast<uint16_t*>(rdram + ((actor + 0x58) & 0x7FFFFFFFu ^ 2u));
+    if (id == 73) {
+        cannon_aim_log(rdram, 5);
+    }
 }
 
 extern "C" void dk64_flag_log(uint8_t* rdram, recomp_context* ctx) {

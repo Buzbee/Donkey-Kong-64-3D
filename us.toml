@@ -64,6 +64,15 @@ text = """
 before_vram = 0x806822FC
 
 [[patches.hook]]
+func = "renderActor"
+text = """
+#ifndef __3DS__
+    { extern void dk64_cannon_render_log(uint8_t*, recomp_context*); dk64_cannon_render_log(rdram, ctx); }
+#endif
+"""
+before_vram = 0x806319C4
+
+[[patches.hook]]
 func = "setFlag"
 text = """
 #ifndef __3DS__
