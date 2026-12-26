@@ -14,6 +14,8 @@
 #include "donk_sound.h"
 #include "donk_draw.h"
 #include "librecomp/helpers.hpp"
+#include "librecomp/config.hpp"
+#include <filesystem>
 #include "../patches/input.h"
 #include "../patches/graphics.h"
 #include "../patches/sound.h"
@@ -628,7 +630,9 @@ extern "C" void osViGetCurrentMode_recomp(uint8_t* rdram, recomp_context* ctx) {
 // prediction. One line for each permanent flag the game sets (the hook on setFlag): to find which flags the cannon
 // game's banana and cannonball use. A word in RDRAM is read as it is, a halfword with its address xor 2.
 static FILE* cannon_log_file() {
-    static FILE* file = std::fopen("dk64_cannon_log.txt", "w");
+    // In the app's folder (where the config and saves are), not the working directory, which depends on how the game
+    // was started.
+    static FILE* file = std::fopen((recomp::get_config_path() / "dk64_cannon_log.txt").string().c_str(), "w");
     return file;
 }
 
