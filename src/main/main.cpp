@@ -783,6 +783,9 @@ int main(int argc, char** argv) {
     // Register configuration path.
     recomp::register_config_path(recompui::file::get_app_folder_path());
 
+    // Temporary: a marker that the cannon log's build is the one running (see dk64_cannon_log_start).
+    { extern void dk64_cannon_log_start(); dk64_cannon_log_start(); }
+
     // Register supported games and patches
     for (const auto& game : supported_games) {
         recomp::register_game(game);

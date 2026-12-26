@@ -1,6 +1,7 @@
 #include <cstdint>
 #include <cstring>
 #include <cstdio>
+#include <string>
 #include <algorithm>
 #include <cmath>
 
@@ -634,6 +635,21 @@ static FILE* cannon_log_file() {
     // was started.
     static FILE* file = std::fopen((recomp::get_config_path() / "dk64_cannon_log.txt").string().c_str(), "w");
     return file;
+}
+
+// Called at start-up: writes the log's first line, and, in the working directory, a note of where the log is, so a
+// missing log can be told apart from hooks that never fire. Temporary.
+void dk64_cannon_log_start() {
+    FILE* log = cannon_log_file();
+    const std::string where = (recomp::get_config_path() / "dk64_cannon_log.txt").string();
+    if (log != nullptr) {
+        std::fprintf(log, "[start] build %s %s\n", __DATE__, __TIME__);
+        std::fflush(log);
+    }
+    if (FILE* note = std::fopen("dk64_cannon_log_where.txt", "w")) {
+        std::fprintf(note, "%s (%s)\n", where.c_str(), log != nullptr ? "opened" : "could not open");
+        std::fclose(note);
+    }
 }
 
 extern "C" void dk64_cannonball_log(uint8_t* rdram) {
