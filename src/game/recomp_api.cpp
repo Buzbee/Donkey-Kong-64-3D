@@ -622,15 +622,37 @@ extern "C" void osViGetCurrentMode_recomp(uint8_t* rdram, recomp_context* ctx) {
     ctx->r2 = MEM_BU(0x3, modep);
 }
 
-// Calibration log for the Gloomy Galleon cannonball (us.toml's hook on func_global_asm_806960A4 calls this once a
-// frame for each ball in the air): its position, speeds and heading, to compare a real shot with the cannon
-// reticle's prediction. Temporary. A word in RDRAM is read as it is, a halfword with its address xor 2.
+// Temporary logs for the Gloomy Galleon cannon, written to dk64_cannon_log.txt in the working directory (the game
+// has no console to print to). One line a frame for each cannonball in the air (us.toml's hook on
+// func_global_asm_806960A4): its position, speeds and heading, to compare a real shot with the cannon reticle's
+// prediction. One line for each permanent flag the game sets (the hook on setFlag): to find which flags the cannon
+// game's banana and cannonball use. A word in RDRAM is read as it is, a halfword with its address xor 2.
+static FILE* cannon_log_file() {
+    static FILE* file = std::fopen("dk64_cannon_log.txt", "w");
+    return file;
+}
+
 extern "C" void dk64_cannonball_log(uint8_t* rdram) {
+    FILE* log = cannon_log_file();
+    if (log == nullptr) {
+        return;
+    }
     auto word = [&](uint32_t addr) { return *reinterpret_cast<uint32_t*>(rdram + (addr & 0x7FFFFFFFu)); };
     auto half = [&](uint32_t addr) { return *reinterpret_cast<uint16_t*>(rdram + ((addr & 0x7FFFFFFFu) ^ 2u)); };
     auto real = [&](uint32_t addr) { uint32_t w = word(addr); float f; std::memcpy(&f, &w, 4); return f; };
     const uint32_t actor = word(0x807FBB40u);
-    std::fprintf(stderr, "[cannonball] t=%u pos=%.2f %.2f %.2f vy=%.3f fwd=%.3f yaw=%d flags=%04x\n",
+    std::fprintf(log, "[cannonball] t=%u pos=%.2f %.2f %.2f vy=%.3f fwd=%.3f yaw=%d flags=%04x\n",
         word(0x8076A068u), real(actor + 0x7C), real(actor + 0x80), real(actor + 0x84), real(actor + 0xC0),
         real(actor + 0xB8), (int)(int16_t)half(actor + 0xEE), (unsigned)half(actor + 0x6A));
+    std::fflush(log);
+}
+
+extern "C" void dk64_flag_log(uint8_t* rdram, recomp_context* ctx) {
+    FILE* log = cannon_log_file();
+    if (log == nullptr || (uint8_t)ctx->r6 != 0) {
+        return;
+    }
+    const uint32_t frame = *reinterpret_cast<uint32_t*>(rdram + (0x8076A068u & 0x7FFFFFFFu));
+    std::fprintf(log, "[setFlag] t=%u flag=0x%X value=%u\n", frame, (unsigned)(uint16_t)ctx->r4, (unsigned)(uint8_t)ctx->r5);
+    std::fflush(log);
 }

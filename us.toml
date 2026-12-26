@@ -54,6 +54,14 @@ text = """
 
 
 [[patches.hook]]
+func = "setFlag"
+text = """
+#ifndef __3DS__
+    { extern void dk64_flag_log(uint8_t*, recomp_context*); dk64_flag_log(rdram, ctx); }
+#endif
+"""
+
+[[patches.hook]]
 func = "func_global_asm_8060B140"
 text = "load_dk64_overlay(ctx->r4, 0, 0);"
 before_vram = 0x8060B140
