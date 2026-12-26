@@ -609,6 +609,7 @@ jobs:
           pattern: '*'
           path: dist
           merge-multiple: true
+          skip-decompress: true
 
       # A QR code of the 3DS CIA's download link, for FBI's "Remote Install >
       # Scan QR Code": shown in the release notes and kept as an asset. The
