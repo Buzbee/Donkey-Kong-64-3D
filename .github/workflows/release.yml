@@ -145,10 +145,10 @@ jobs:
           Compress-Archive -Path package\* -DestinationPath "DK64Recompiled3D-windows-${{ needs.recomp.outputs.sha_short }}.zip" -Force
 
       - name: Upload release artifact
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
-          name: release-windows
           path: DK64Recompiled3D-windows-${{ needs.recomp.outputs.sha_short }}.zip
+          archive: false
           if-no-files-found: error
 
   build-linux-x64:
@@ -225,10 +225,10 @@ jobs:
             DK64Recompiled assets/ recompcontrollerdb.txt
 
       - name: Upload release artifact
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
-          name: release-linux-x64
           path: DK64Recompiled3D-linux-x64-${{ needs.recomp.outputs.sha_short }}.tar.gz
+          archive: false
           if-no-files-found: error
 
   build-linux-arm64:
@@ -304,10 +304,10 @@ jobs:
             DK64Recompiled assets/ recompcontrollerdb.txt
 
       - name: Upload release artifact
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
-          name: release-linux-arm64
           path: DK64Recompiled3D-linux-arm64-${{ needs.recomp.outputs.sha_short }}.tar.gz
+          archive: false
           if-no-files-found: error
 
   build-linux-flatpak:
@@ -365,10 +365,10 @@ jobs:
           flatpak build-bundle repo "DK64Recompiled3D-flatpak-${{ needs.recomp.outputs.sha_short }}.flatpak" ${FLATPAK_ID} --runtime-repo=https://flathub.org/repo/flathub.flatpakrepo
 
       - name: Upload release artifact
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
-          name: release-flatpak
           path: DK64Recompiled3D-flatpak-${{ needs.recomp.outputs.sha_short }}.flatpak
+          archive: false
           if-no-files-found: error
 
   # Off in this fork: the job kept breaking with no change of ours, and a
@@ -456,10 +456,10 @@ jobs:
           zip -r -y "DK64Recompiled3D-macos-arm64-${{ needs.recomp.outputs.sha_short }}.zip" DK64Recompiled.app
 
       - name: Upload release artifact
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
-          name: release-macos
           path: DK64Recompiled3D-macos-arm64-${{ needs.recomp.outputs.sha_short }}.zip
+          archive: false
           if-no-files-found: error
 
   build-3ds:
@@ -568,13 +568,24 @@ jobs:
           cp build-3ds/DK64Recompiled3DS.3dsx DK64.3dsx
 
       - name: Upload release artifact
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
-          name: release-3ds
-          path: |
-            DK64Recompiled3D-3ds-${{ needs.recomp.outputs.sha_short }}.zip
-            DK64Recompiled3D-3ds.cia
-            DK64.3dsx
+          path: DK64Recompiled3D-3ds-${{ needs.recomp.outputs.sha_short }}.zip
+          archive: false
+          if-no-files-found: error
+
+      - name: Upload release artifact (DK64Recompiled3D-3ds.cia)
+        uses: actions/upload-artifact@v7
+        with:
+          path: DK64Recompiled3D-3ds.cia
+          archive: false
+          if-no-files-found: error
+
+      - name: Upload release artifact (DK64.3dsx)
+        uses: actions/upload-artifact@v7
+        with:
+          path: DK64.3dsx
+          archive: false
           if-no-files-found: error
 
   publish:
@@ -584,9 +595,9 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - name: Download release artifacts
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@v8
         with:
-          pattern: release-*
+          pattern: '*'
           path: dist
           merge-multiple: true
 
