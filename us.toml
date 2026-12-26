@@ -51,6 +51,7 @@ text = """
     { extern void dk64_cannonball_log(uint8_t*); dk64_cannonball_log(rdram); }
 #endif
 """
+before_vram = 0x806960A4
 
 
 [[patches.hook]]
@@ -60,6 +61,7 @@ text = """
     { extern void dk64_flag_log(uint8_t*, recomp_context*); dk64_flag_log(rdram, ctx); }
 #endif
 """
+before_vram = 0x8073129C
 
 [[patches.hook]]
 func = "isFlagSet"
@@ -68,6 +70,7 @@ text = """
     { extern void dk64_flag_read_log(uint8_t*, recomp_context*); dk64_flag_read_log(rdram, ctx); }
 #endif
 """
+before_vram = 0x8073110C
 
 [[patches.hook]]
 func = "spawnActor"
@@ -76,6 +79,7 @@ text = """
     { extern void dk64_spawn_log(uint8_t*, recomp_context*); dk64_spawn_log(rdram, ctx); }
 #endif
 """
+before_vram = 0x80677FA8
 
 [[patches.hook]]
 func = "func_global_asm_8060B140"

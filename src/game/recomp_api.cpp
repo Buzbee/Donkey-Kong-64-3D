@@ -2,6 +2,9 @@
 #include <cstring>
 #include <cstdio>
 #include <string>
+#include <atomic>
+#include <thread>
+#include <chrono>
 #include <algorithm>
 #include <cmath>
 
@@ -630,6 +633,8 @@ extern "C" void osViGetCurrentMode_recomp(uint8_t* rdram, recomp_context* ctx) {
 // func_global_asm_806960A4): its position, speeds and heading, to compare a real shot with the cannon reticle's
 // prediction. One line for each permanent flag the game sets (the hook on setFlag): to find which flags the cannon
 // game's banana and cannonball use. A word in RDRAM is read as it is, a halfword with its address xor 2.
+static std::atomic<uint32_t> g_hook_calls[4];
+
 static FILE* cannon_log_file() {
     // In the app's folder (where the config and saves are), not the working directory, which depends on how the game
     // was started.
@@ -646,6 +651,23 @@ void dk64_cannon_log_start() {
         std::fprintf(log, "[start] build %s %s\n", __DATE__, __TIME__);
         std::fflush(log);
     }
+    // How many times each hook has run, every few seconds while that changes: tells hooks that never run from hooks
+    // whose lines are filtered out.
+    std::thread([]() {
+        uint32_t last[4] = {};
+        for (;;) {
+            std::this_thread::sleep_for(std::chrono::seconds(3));
+            uint32_t now[4];
+            bool changed = false;
+            for (int i = 0; i < 4; i++) { now[i] = g_hook_calls[i]; changed |= now[i] != last[i]; last[i] = now[i]; }
+            if (changed) {
+                if (FILE* f = cannon_log_file()) {
+                    std::fprintf(f, "[hooks] cannonball=%u setFlag=%u isFlagSet=%u spawnActor=%u\n", now[0], now[1], now[2], now[3]);
+                    std::fflush(f);
+                }
+            }
+        }
+    }).detach();
     if (FILE* note = std::fopen("dk64_cannon_log_where.txt", "w")) {
         std::fprintf(note, "%s (%s)\n", where.c_str(), log != nullptr ? "opened" : "could not open");
         std::fclose(note);
@@ -653,6 +675,7 @@ void dk64_cannon_log_start() {
 }
 
 extern "C" void dk64_cannonball_log(uint8_t* rdram) {
+    g_hook_calls[0]++;
     FILE* log = cannon_log_file();
     if (log == nullptr) {
         return;
@@ -668,6 +691,7 @@ extern "C" void dk64_cannonball_log(uint8_t* rdram) {
 }
 
 extern "C" void dk64_flag_log(uint8_t* rdram, recomp_context* ctx) {
+    g_hook_calls[1]++;
     FILE* log = cannon_log_file();
     if (log == nullptr || (uint8_t)ctx->r6 != 0) {
         return;
@@ -681,6 +705,7 @@ extern "C" void dk64_flag_log(uint8_t* rdram, recomp_context* ctx) {
 // spawnActor): a flag is listed the first time it is read in each map (the actor spawns are not limited), to
 // find what keeps the Galleon cannon's ball from appearing. Temporary.
 extern "C" void dk64_flag_read_log(uint8_t* rdram, recomp_context* ctx) {
+    g_hook_calls[2]++;
     FILE* log = cannon_log_file();
     if (log == nullptr || (uint8_t)ctx->r5 != 0) {
         return;
@@ -703,6 +728,7 @@ extern "C" void dk64_flag_read_log(uint8_t* rdram, recomp_context* ctx) {
 }
 
 extern "C" void dk64_spawn_log(uint8_t* rdram, recomp_context* ctx) {
+    g_hook_calls[3]++;
     FILE* log = cannon_log_file();
     if (log == nullptr) {
         return;
