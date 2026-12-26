@@ -55,6 +55,15 @@ before_vram = 0x806960A4
 
 
 [[patches.hook]]
+func = "func_global_asm_806822FC"
+text = """
+#ifndef __3DS__
+    { extern void dk64_cannon_aim_log(uint8_t*); dk64_cannon_aim_log(rdram); }
+#endif
+"""
+before_vram = 0x806822FC
+
+[[patches.hook]]
 func = "setFlag"
 text = """
 #ifndef __3DS__

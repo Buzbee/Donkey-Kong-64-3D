@@ -690,6 +690,59 @@ extern "C" void dk64_cannonball_log(uint8_t* rdram) {
     std::fflush(log);
 }
 
+// The Galleon cannon's aim, from the cannon's own routine (func_global_asm_806822FC, run every frame the cannon is
+// in use): the heading is a 12-bit angle at +8 of the struct at actor+0x174, and the launch pitch is the camera's
+// elevation (focus minus position, the camera struct's floats at 0x210.. and 0x228..), with the speed in a float at
+// 0x8074E808. The shot starts at the muzzle and moves by (fwd*sin, vy, fwd*cos)*0.025 a frame, then loses 2.5 of vy
+// (the first frame included, 6 logged shots matched to 0.012). Logs the predicted flight at most twice a second, to
+// compare with the [cannonball] lines of the shot that follows. Temporary.
+extern "C" void dk64_cannon_aim_log(uint8_t* rdram) {
+    FILE* log = cannon_log_file();
+    if (log == nullptr) {
+        return;
+    }
+    auto word = [&](uint32_t addr) { return *reinterpret_cast<uint32_t*>(rdram + (addr & 0x7FFFFFFFu)); };
+    auto half = [&](uint32_t addr) { return *reinterpret_cast<uint16_t*>(rdram + ((addr & 0x7FFFFFFFu) ^ 2u)); };
+    auto byte = [&](uint32_t addr) { return rdram[(addr & 0x7FFFFFFFu) ^ 3u]; };
+    auto real = [&](uint32_t addr) { uint32_t w = word(addr); float f; std::memcpy(&f, &w, 4); return f; };
+    const uint32_t frame = word(0x8076A068u);
+    static uint32_t last_frame = 0;
+    if (frame - last_frame < 30) {
+        return;
+    }
+    last_frame = frame;
+    const uint32_t actor = word(0x807FBB40u);
+    const uint32_t state = word(actor + 0x174);
+    const uint32_t cam = word(0x807FC924u);
+    const int mode = byte(actor + 0x154);
+    const int yaw = (int)(int16_t)half(state + 8) & 0xFFF;
+    const double dx = real(cam + 0x228) - real(cam + 0x210), dy = real(cam + 0x22C) - real(cam + 0x214),
+                 dz = real(cam + 0x230) - real(cam + 0x218);
+    const double pitch = std::atan2(dy, std::hypot(dx, dz));
+    const double speed = real(0x8074E808u);
+    const double ang = yaw / 4096.0 * 6.283185307179586;
+    double fwd = speed * std::cos(pitch), vy = speed * std::sin(pitch);
+    double x = 1311.96, y = 1630.50, z = 3022.11;
+    // The first place the flight is at a wall plane (the three walls seen in the shots: z 3321, x 1115, z 2745) or
+    // at the height of the water, whichever it reaches first.
+    const char* what = "none";
+    double hx = x, hy = y, hz = z;
+    for (int i = 0; i < 600; i++) {
+        x += fwd * 0.025 * std::sin(ang);
+        z += fwd * 0.025 * std::cos(ang);
+        y += vy * 0.025;
+        vy = std::max(vy - 2.5, -220.0);
+        hx = x; hy = y; hz = z;
+        if (z >= 3321.0) { what = "wall z=3321"; break; }
+        if (x <= 1115.0) { what = "wall x=1115"; break; }
+        if (z <= 2745.0) { what = "wall z=2745"; break; }
+        if (y <= 1446.0) { what = "water"; break; }
+    }
+    std::fprintf(log, "[aim] t=%u mode=%d yaw=%d pitch=%.2f speed=%.1f cam=%.1f,%.1f,%.1f -> %s at %.1f %.1f %.1f\n",
+        frame, mode, yaw, pitch * 57.29577951308232, speed, dx, dy, dz, what, hx, hy, hz);
+    std::fflush(log);
+}
+
 extern "C" void dk64_flag_log(uint8_t* rdram, recomp_context* ctx) {
     g_hook_calls[1]++;
     FILE* log = cannon_log_file();
