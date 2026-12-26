@@ -656,3 +656,38 @@ extern "C" void dk64_flag_log(uint8_t* rdram, recomp_context* ctx) {
     std::fprintf(log, "[setFlag] t=%u flag=0x%X value=%u\n", frame, (unsigned)(uint16_t)ctx->r4, (unsigned)(uint8_t)ctx->r5);
     std::fflush(log);
 }
+
+// Which permanent flags the game reads, in order, and which actors it spawns (us.toml's hooks on isFlagSet and
+// spawnActor): a flag is listed the first time it is read in each map (the actor spawns are not limited), to
+// find what keeps the Galleon cannon's ball from appearing. Temporary.
+extern "C" void dk64_flag_read_log(uint8_t* rdram, recomp_context* ctx) {
+    FILE* log = cannon_log_file();
+    if (log == nullptr || (uint8_t)ctx->r5 != 0) {
+        return;
+    }
+    static bool seen[0x400];
+    static uint32_t last_map = 0xFFFFFFFFu;
+    const uint32_t frame = *reinterpret_cast<uint32_t*>(rdram + (0x8076A068u & 0x7FFFFFFFu));
+    const uint32_t map = *reinterpret_cast<uint32_t*>(rdram + (0x8076A0A8u & 0x7FFFFFFFu));
+    if (map != last_map) {
+        std::memset(seen, 0, sizeof(seen));
+        last_map = map;
+        std::fprintf(log, "[map] t=%u map=%u\n", frame, map);
+    }
+    const uint16_t flag = (uint16_t)ctx->r4;
+    if (flag < 0x400 && !seen[flag]) {
+        seen[flag] = true;
+        std::fprintf(log, "[isFlagSet] t=%u flag=0x%X\n", frame, (unsigned)flag);
+        std::fflush(log);
+    }
+}
+
+extern "C" void dk64_spawn_log(uint8_t* rdram, recomp_context* ctx) {
+    FILE* log = cannon_log_file();
+    if (log == nullptr) {
+        return;
+    }
+    const uint32_t frame = *reinterpret_cast<uint32_t*>(rdram + (0x8076A068u & 0x7FFFFFFFu));
+    std::fprintf(log, "[spawnActor] t=%u actor=%u\n", frame, (unsigned)(uint32_t)ctx->r4);
+    std::fflush(log);
+}
