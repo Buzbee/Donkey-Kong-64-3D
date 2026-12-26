@@ -88,6 +88,9 @@ apply_stereo_patch(${CMAKE_SOURCE_DIR}/lib/RecompFrontend ${CMAKE_SOURCE_DIR}/st
 apply_stereo_patch(${CMAKE_SOURCE_DIR}/lib/RecompFrontend ${CMAKE_SOURCE_DIR}/stereo-patches/RecompFrontend_save_state_hotkeys.patch)
 apply_stereo_patch(${CMAKE_SOURCE_DIR}/lib/RecompFrontend ${CMAKE_SOURCE_DIR}/stereo-patches/RecompFrontend_extra_buttons.patch)
 apply_stereo_patch(${CMAKE_SOURCE_DIR}/lib/RecompFrontend ${CMAKE_SOURCE_DIR}/stereo-patches/RecompFrontend_launcher_hover.patch)
+# GLideN64 texture packs (.htc, .hts): the Mods menu installs the files, and RT64 finds a texture by its Rice name (src/game/gliden64_packs.cpp).
+apply_stereo_patch(${CMAKE_SOURCE_DIR}/lib/RecompFrontend ${CMAKE_SOURCE_DIR}/stereo-patches/RecompFrontend_game_file_extensions.patch)
+apply_stereo_patch(${CMAKE_SOURCE_DIR}/lib/rt64 ${CMAKE_SOURCE_DIR}/stereo-patches/rt64_rice_hash_live_matching.patch)
 apply_stereo_patch(${CMAKE_SOURCE_DIR}/lib/N64ModernRuntime ${CMAKE_SOURCE_DIR}/stereo-patches/N64ModernRuntime_hud_16x10.patch)
 # Save states (F5, F6, F7) need the runtime's own save-state module, which upstream N64ModernRuntime does not have.
 apply_stereo_patch(${CMAKE_SOURCE_DIR}/lib/N64ModernRuntime ${CMAKE_SOURCE_DIR}/stereo-patches/N64ModernRuntime_save_states.patch)
@@ -222,6 +225,7 @@ set (SOURCES
 
     ${CMAKE_SOURCE_DIR}/src/game/config.cpp
     ${CMAKE_SOURCE_DIR}/src/game/debug.cpp
+    ${CMAKE_SOURCE_DIR}/src/game/gliden64_packs.cpp
     ${CMAKE_SOURCE_DIR}/src/game/monitor.cpp
     ${CMAKE_SOURCE_DIR}/src/game/save_states.cpp
     ${CMAKE_SOURCE_DIR}/src/game/notices.cpp
