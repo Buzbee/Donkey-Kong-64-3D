@@ -684,9 +684,9 @@ extern "C" void dk64_cannonball_log(uint8_t* rdram) {
     auto half = [&](uint32_t addr) { return *reinterpret_cast<uint16_t*>(rdram + ((addr & 0x7FFFFFFFu) ^ 2u)); };
     auto real = [&](uint32_t addr) { uint32_t w = word(addr); float f; std::memcpy(&f, &w, 4); return f; };
     const uint32_t actor = word(0x807FBB40u);
-    std::fprintf(log, "[cannonball] t=%u pos=%.2f %.2f %.2f vy=%.3f fwd=%.3f yaw=%d flags=%04x\n",
+    std::fprintf(log, "[cannonball] t=%u pos=%.2f %.2f %.2f vy=%.3f fwd=%.3f yaw=%d flags=%04x floor=%.2f\n",
         word(0x8076A068u), real(actor + 0x7C), real(actor + 0x80), real(actor + 0x84), real(actor + 0xC0),
-        real(actor + 0xB8), (int)(int16_t)half(actor + 0xEE), (unsigned)half(actor + 0x6A));
+        real(actor + 0xB8), (int)(int16_t)half(actor + 0xEE), (unsigned)half(actor + 0x6A), real(actor + 0xA4));
     std::fflush(log);
 }
 
