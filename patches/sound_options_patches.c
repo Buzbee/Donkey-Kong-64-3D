@@ -880,6 +880,12 @@ extern Gfx *displayImage(Gfx *dl, u16 textureIndex, s32 arg3, u32 codec, s32 wid
 #define CANNON_TERMINAL (-220.0f)
 #define CANNON_WALL_WEST_X 1133.0f
 #define CANNON_WALL_NORTH_Z 3320.0f
+#define CANNON_WALL_SOUTH_Z 2536.0f
+// The east wall is not square to the axes: logged impacts at (1520, 2989) and
+// (1467, 3242) give x = 1520 - 0.2095 * (z - 2989).
+#define CANNON_WALL_EAST_X0 1520.0f
+#define CANNON_WALL_EAST_Z0 2989.0f
+#define CANNON_WALL_EAST_SLOPE -0.2095f
 #define CANNON_WATER_Y 1446.0f
 #define CANNON_FLOOR_Y 1610.0f
 #define CANNON_MAX_STEPS 600
@@ -912,6 +918,24 @@ static void cannon_mark_predict(f32 x, f32 y, f32 z, s16 yaw, f32 pitch_deg) {
                 t = tz;
             }
             hit = 1;
+        }
+        if (sz < 0.0f && nz <= CANNON_WALL_SOUTH_Z) {
+            f32 tz = (z - CANNON_WALL_SOUTH_Z) / (z - nz);
+            if (!hit || tz < t) {
+                t = tz;
+            }
+            hit = 1;
+        }
+        if (sx > 0.0f) {
+            f32 d0 = x - (CANNON_WALL_EAST_X0 + CANNON_WALL_EAST_SLOPE * (z - CANNON_WALL_EAST_Z0));
+            f32 d1 = nx - (CANNON_WALL_EAST_X0 + CANNON_WALL_EAST_SLOPE * (nz - CANNON_WALL_EAST_Z0));
+            if (d1 >= 0.0f && d0 < d1) {
+                f32 te = -d0 / (d1 - d0);
+                if (!hit || te < t) {
+                    t = te;
+                }
+                hit = 1;
+            }
         }
         if (ny <= CANNON_WATER_Y) {
             f32 ty = (y - CANNON_WATER_Y) / (y - ny);
