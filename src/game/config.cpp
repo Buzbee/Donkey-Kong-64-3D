@@ -151,6 +151,18 @@ static void add_general_options(recomp::config::Config &config) {
         // itself lurching rather than as lightning.
         dk64::LightningFlashMode::Off
     );
+    // Cannon Wall Marker
+    static EnumOptionVector cannon_wall_marker_options = {
+        {dk64::CannonWallMarkerMode::Off, "Off", "Off"},
+        {dk64::CannonWallMarkerMode::On, "On", "On"}
+    };
+    config.add_enum_option(
+        dk64::configkeys::general::cannon_wall_marker,
+        "Cannon Wall Marker",
+        "Marks where the cannonball will hit in the Gloomy Galleon cannon game, so the moving target can be timed.<br /><recomp-color primary>Off</recomp-color> is the original game.",
+        cannon_wall_marker_options,
+        dk64::CannonWallMarkerMode::Off
+    );
     
 }
 
@@ -182,6 +194,10 @@ dk64::StorySkipMode dk64::get_story_skip() {
 
 dk64::CameraTypeMode dk64::get_camera_type() {
     return get_general_config_enum_value<dk64::CameraTypeMode>(dk64::configkeys::general::camera_type);
+}
+
+dk64::CannonWallMarkerMode dk64::get_cannon_wall_marker() {
+    return get_general_config_enum_value<dk64::CannonWallMarkerMode>(dk64::configkeys::general::cannon_wall_marker);
 }
 
 dk64::LightningFlashMode dk64::get_lightning_flash() {

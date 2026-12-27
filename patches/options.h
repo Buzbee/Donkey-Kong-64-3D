@@ -6,6 +6,7 @@
 DECLARE_FUNC(int, recomp_get_story_skip);
 DECLARE_FUNC(int, recomp_get_camera_type);
 DECLARE_FUNC(int, recomp_get_lightning_frequency);
+DECLARE_FUNC(int, recomp_get_cannon_wall_marker);
 DECLARE_FUNC(int, recomp_get_cutscene_bordering);
 DECLARE_FUNC(int, recomp_get_mp_enabled);
 // The built-in mods switched on, BUILTIN_MOD_* bits (builtin_mods.h; builds

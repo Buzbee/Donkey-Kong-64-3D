@@ -24,6 +24,7 @@ namespace dk64 {
             inline const std::string story_skip = "story_skip";
             inline const std::string camera_type = "camera_type";
             inline const std::string lightning_flashes = "lightning_flashes";
+            inline const std::string cannon_wall_marker = "cannon_wall_marker";
         }
 
         namespace sound {
@@ -97,6 +98,13 @@ namespace dk64 {
         Off
     };
     LightningFlashMode get_lightning_flash();
+
+    enum class CannonWallMarkerMode {
+        Off,
+        On
+    };
+
+    CannonWallMarkerMode get_cannon_wall_marker();
 
     enum class CutsceneBordersMode {
         On,

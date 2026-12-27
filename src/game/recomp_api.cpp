@@ -265,6 +265,11 @@ extern "C" void recomp_get_camera_type(uint8_t* rdram, recomp_context* ctx) {
     }
 }
 
+extern "C" void recomp_get_cannon_wall_marker(uint8_t* rdram, recomp_context* ctx) {
+    (void)rdram;
+    _return(ctx, dk64::get_cannon_wall_marker() == dk64::CannonWallMarkerMode::On ? 1 : 0);
+}
+
 extern "C" void recomp_get_lightning_frequency(uint8_t* rdram, recomp_context* ctx) {
     switch (dk64::get_lightning_flash()) {
         case dk64::LightningFlashMode::Off:

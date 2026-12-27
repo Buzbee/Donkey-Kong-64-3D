@@ -864,6 +864,122 @@ typedef struct CannonGameAAD {
     s16 unk8;
 } CannonGameAAD;
 
+
+// @recomp: Cannon Wall Marker. The Gloomy Galleon cannon game: the ball only
+// ever ends on a wall, the dock or the water, and the goal is to fire as the
+// moving target passes the spot it will hit. Each aiming frame the flight is
+// stepped the way the ball steps (func_global_asm_806960A4: position moves by
+// (fwd*sin, vy, fwd*cos) * 0.025, then vy loses 2.5, down to -220) from the
+// muzzle with the launch pitch the shot would get, and the first of the
+// walls, the dock floor or the water it meets is marked on the screen.
+extern Gfx *func_global_asm_806FEDB0(Gfx *dl, u8 arg1);
+
+#define CANNON_STEP_SCALE 0.025f
+#define CANNON_GRAVITY 2.5f
+#define CANNON_TERMINAL (-220.0f)
+#define CANNON_WALL_WEST_X 1133.0f
+#define CANNON_WALL_NORTH_Z 3320.0f
+#define CANNON_WATER_Y 1446.0f
+#define CANNON_FLOOR_Y 1610.0f
+#define CANNON_MAX_STEPS 600
+
+static u8 cannon_mark_valid = 0;
+static f32 cannon_mark_x, cannon_mark_y, cannon_mark_z;
+
+static void cannon_mark_predict(f32 x, f32 y, f32 z, s16 yaw, f32 pitch_deg) {
+    f32 fwd = func_global_asm_80612D10(pitch_deg) * D_global_asm_8074E808;
+    f32 vy = func_global_asm_80612D1C(pitch_deg) * D_global_asm_8074E808;
+    f32 sx = func_global_asm_80612794(yaw) * fwd * CANNON_STEP_SCALE;
+    f32 sz = func_global_asm_80612790(yaw) * fwd * CANNON_STEP_SCALE;
+    s32 i;
+
+    cannon_mark_valid = 0;
+    for (i = 0; i < CANNON_MAX_STEPS; i++) {
+        f32 nx = x + sx;
+        f32 ny = y + vy * CANNON_STEP_SCALE;
+        f32 nz = z + sz;
+        f32 t = 1.0f;
+        u8 hit = 0;
+
+        if (sx < 0.0f && nx <= CANNON_WALL_WEST_X) {
+            t = (x - CANNON_WALL_WEST_X) / (x - nx);
+            hit = 1;
+        }
+        if (sz > 0.0f && nz >= CANNON_WALL_NORTH_Z) {
+            f32 tz = (CANNON_WALL_NORTH_Z - z) / (nz - z);
+            if (!hit || tz < t) {
+                t = tz;
+            }
+            hit = 1;
+        }
+        if (ny <= CANNON_WATER_Y) {
+            f32 ty = (y - CANNON_WATER_Y) / (y - ny);
+            if (!hit || ty < t) {
+                t = ty;
+            }
+            hit = 1;
+        }
+        if (hit) {
+            cannon_mark_x = x + (nx - x) * t;
+            cannon_mark_y = y + (ny - y) * t;
+            cannon_mark_z = z + (nz - z) * t;
+            cannon_mark_valid = 1;
+            return;
+        }
+        x = nx;
+        y = ny;
+        z = nz;
+        vy -= CANNON_GRAVITY;
+        if (vy < CANNON_TERMINAL) {
+            vy = CANNON_TERMINAL;
+        }
+    }
+}
+
+// The marker, in the cannon's 2D overlay: the world point through the
+// camera (eye, focus, up, vertical field of view, aspect) to the 320x240 grid
+// the cannon's own crosshair (texture 0x38) sits on.
+static Gfx *cannon_mark_overlay(Gfx *dl, Actor *arg1) {
+    CharacterChange *cc = character_change_array;
+    f32 ex = cc->look_at_eye[0], ey = cc->look_at_eye[1], ez = cc->look_at_eye[2];
+    f32 fx = cc->look_at_at_x - ex, fy = cc->look_at_at_y - ey, fz = cc->look_at_at_z - ez;
+    f32 px = cannon_mark_x - ex, py = cannon_mark_y - ey, pz = cannon_mark_z - ez;
+    f32 flen, rx, rz, rlen, ux, uy, uz, depth, side, up, half_h, half_w, sx, sy;
+
+    if (!cannon_mark_valid) {
+        return dl;
+    }
+    flen = _sqrtf(fx * fx + fy * fy + fz * fz);
+    if (flen < 0.001f) {
+        return dl;
+    }
+    fx /= flen; fy /= flen; fz /= flen;
+    // right = forward x world up, then the camera's up = right x forward
+    rx = -fz; rz = fx;
+    rlen = _sqrtf(rx * rx + rz * rz);
+    if (rlen < 0.001f) {
+        return dl;
+    }
+    rx /= rlen; rz /= rlen;
+    ux = -fy * rz; uy = rz * fx - rx * fz; uz = rx * fy;
+    depth = px * fx + py * fy + pz * fz;
+    if (depth < 1.0f) {
+        return dl;
+    }
+    side = px * rx + pz * rz;
+    up = px * ux + py * uy + pz * uz;
+    half_h = func_global_asm_80612D1C(cc->unk28C * 0.5f) / func_global_asm_80612D10(cc->unk28C * 0.5f);
+    half_w = half_h * cc->unk280;
+    sx = 160.0f + (side / (depth * half_w)) * 160.0f;
+    sy = 120.0f - (up / (depth * half_h)) * 120.0f;
+    if (sx < 0.0f || sx > 320.0f || sy < 0.0f || sy > 240.0f) {
+        return dl;
+    }
+    dl = func_global_asm_806FEDB0(dl, arg1->PaaD->unk1A4);
+    gDPSetPrimColor(dl++, 0, 0, 0xFF, 0xD0, 0x00, 0xFF);
+    return displayImage(dl, 0x38, 3, 1, 0x40, 0x40, (s16)sx, (s16)sy, 0.35f, 0.35f, 0, 0.0f);
+}
+
 RECOMP_PATCH void func_global_asm_806822FC(void) {
     CannonGameAAD *temp_s1;
     Actor* sp58;
@@ -923,6 +1039,14 @@ RECOMP_PATCH void func_global_asm_806822FC(void) {
         if (func_global_asm_8061CB50() == 0) {
             addActorToTextOverlayRenderArray(func_global_asm_806FF01C, gPlayerPointer, 3U);
             addActorToTextOverlayRenderArray(func_global_asm_806FEF7C, gPlayerPointer, 3U);
+            if (recomp_get_cannon_wall_marker()) {
+                CharacterChange *cc = character_change_array;
+                // the launch pitch the shot would get (the firing code below)
+                cannon_mark_predict(1311.96f, 1630.50f, 3022.11f, temp_s1->unk8,
+                    func_global_asm_80611BB4(cc->look_at_at_y - cc->look_at_eye[1],
+                        _sqrtf(SQ(cc->look_at_at_x - cc->look_at_eye[0]) + SQ(cc->look_at_at_z - cc->look_at_eye[2]))));
+                addActorToTextOverlayRenderArray(cannon_mark_overlay, gPlayerPointer, 3U);
+            }
         }
         func_global_asm_8066E6C8(gCurrentActorPointer, 0, 0U);
     } else {
