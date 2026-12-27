@@ -158,8 +158,8 @@ static void add_general_options(recomp::config::Config &config) {
     };
     config.add_enum_option(
         dk64::configkeys::general::cannon_wall_marker,
-        "Cannon Wall Marker",
-        "Marks where the cannonball will hit in the Gloomy Galleon cannon game, so the moving target can be timed.<br /><recomp-color primary>Off</recomp-color> is the original game.",
+        "Chunky's Gloomy Galleon Target Challenge Cannon Landing Marker",
+        "Shows a small dot where the cannonball will land in Chunky's Gloomy Galleon target challenge: on a wall, the dock or the water. Use it to time the moving target.<br /><recomp-color primary>Off</recomp-color> is the original game.",
         cannon_wall_marker_options,
         dk64::CannonWallMarkerMode::Off
     );

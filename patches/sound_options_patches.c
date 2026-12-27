@@ -878,26 +878,75 @@ extern Gfx *displayImage(Gfx *dl, u16 textureIndex, s32 arg3, u32 codec, s32 wid
 #define CANNON_STEP_SCALE 0.025f
 #define CANNON_GRAVITY 2.5f
 #define CANNON_TERMINAL (-220.0f)
-#define CANNON_WALL_WEST_X 1133.0f
-#define CANNON_WALL_NORTH_Z 3320.0f
-#define CANNON_WALL_SOUTH_Z 2536.0f
-// The east wall is not square to the axes: logged impacts at (1520, 2989) and
-// (1467, 3242) give x = 1520 - 0.2095 * (z - 2989).
-#define CANNON_WALL_EAST_X0 1520.0f
-#define CANNON_WALL_EAST_Z0 2989.0f
-#define CANNON_WALL_EAST_SLOPE -0.2095f
-#define CANNON_WATER_Y 1446.0f
-#define CANNON_FLOOR_Y 1610.0f
+#define CANNON_MUZZLE_X 1311.96f
+#define CANNON_MUZZLE_Z 3022.11f
+// Logged landings: the ball stops on a dock at y~1615, splashes at y~1595.
+#define CANNON_DOCK_Y 1615.5f
+#define CANNON_WATER_SURFACE_Y 1595.0f
 #define CANNON_MAX_STEPS 600
+#define CANNON_DOCK_X0 1080.0f
+#define CANNON_DOCK_Z0 2500.0f
+#define CANNON_DOCK_CELL 20.0f
+// The room's walls are not square to the axes, so the wall is a table: the
+// horizontal distance from the muzzle at which the ball meets it, by aim yaw
+// (12-bit). Every row is a logged impact. Between rows the distance is linear.
+// The dock is a bitmap of 20-unit cells from (1080, 2500): bit = x cell, row = z cell.
+static const s16 cannon_wall_yaw[43] = {20,93,109,134,155,210,247,400,1126,1417,1491,1672,1685,1936,1974,2006,2052,2081,2109,2133,2365,2709,2848,2874,2902,2933,2999,3028,3068,3138,3156,3170,3233,3303,3457,3488,3825,3922,3951,4002,4035,4056,4084};
+static const s16 cannon_wall_dist[43] = {302,301,314,303,311,266,323,269,213,243,259,348,341,487,491,486,485,489,493,483,328,207,191,188,195,194,196,202,208,212,203,206,192,188,187,198,266,312,310,302,300,296,297};
+static const u32 cannon_dock_rows[42] = {0x000000,0x006E00,0x00EF00,0x00EF00,0x00FF00,0x00BF00,0x00FF00,0x001C00,0x000C00,0x000800,0x000000,0x000000,0x001800,0x001800,0x001800,0x001C00,0x000C00,0x000000,0x000000,0x000C00,0x001C00,0x001C00,0x001800,0x003E00,0x007E00,0x007F00,0x001F00,0x001F00,0x003C00,0x001C00,0x000000,0x000000,0x000000,0x000000,0x000000,0x000000,0x000000,0x000000,0x000000,0x000000,0x000000,0x000000};
 
 static u8 cannon_mark_valid = 0;
 static f32 cannon_mark_x, cannon_mark_y, cannon_mark_z;
+
+static f32 cannon_wall_distance(s32 yaw) {
+    s32 n = (s32)(sizeof(cannon_wall_yaw) / sizeof(cannon_wall_yaw[0]));
+    s32 i, y0, y1;
+    f32 d0, d1;
+
+    yaw &= 0xFFF;
+    for (i = 0; i < n - 1; i++) {
+        if (yaw <= cannon_wall_yaw[i + 1]) {
+            break;
+        }
+    }
+    if (yaw < cannon_wall_yaw[0]) {
+        y0 = cannon_wall_yaw[n - 1] - 4096;
+        y1 = cannon_wall_yaw[0];
+        d0 = cannon_wall_dist[n - 1];
+        d1 = cannon_wall_dist[0];
+    } else if (i >= n - 1) {
+        y0 = cannon_wall_yaw[n - 1];
+        y1 = cannon_wall_yaw[0] + 4096;
+        d0 = cannon_wall_dist[n - 1];
+        d1 = cannon_wall_dist[0];
+    } else {
+        y0 = cannon_wall_yaw[i];
+        y1 = cannon_wall_yaw[i + 1];
+        d0 = cannon_wall_dist[i];
+        d1 = cannon_wall_dist[i + 1];
+    }
+    if (y1 == y0) {
+        return d0;
+    }
+    return d0 + (d1 - d0) * (f32)(yaw - y0) / (f32)(y1 - y0);
+}
+
+static u8 cannon_over_dock(f32 x, f32 z) {
+    s32 cx = (s32)((x - CANNON_DOCK_X0) / CANNON_DOCK_CELL);
+    s32 cz = (s32)((z - CANNON_DOCK_Z0) / CANNON_DOCK_CELL);
+
+    if (x < CANNON_DOCK_X0 || z < CANNON_DOCK_Z0 || cx >= 24 || cz >= 42) {
+        return 0;
+    }
+    return (cannon_dock_rows[cz] >> cx) & 1;
+}
 
 static void cannon_mark_predict(f32 x, f32 y, f32 z, s16 yaw, f32 pitch_deg) {
     f32 fwd = func_global_asm_80612D10(pitch_deg) * D_global_asm_8074E808;
     f32 vy = func_global_asm_80612D1C(pitch_deg) * D_global_asm_8074E808;
     f32 sx = func_global_asm_80612794(yaw) * fwd * CANNON_STEP_SCALE;
     f32 sz = func_global_asm_80612790(yaw) * fwd * CANNON_STEP_SCALE;
+    f32 wall = cannon_wall_distance(yaw);
     s32 i;
 
     cannon_mark_valid = 0;
@@ -906,39 +955,28 @@ static void cannon_mark_predict(f32 x, f32 y, f32 z, s16 yaw, f32 pitch_deg) {
         f32 ny = y + vy * CANNON_STEP_SCALE;
         f32 nz = z + sz;
         f32 t = 1.0f;
+        f32 dx = nx - CANNON_MUZZLE_X, dz = nz - CANNON_MUZZLE_Z;
+        f32 hd = _sqrtf(dx * dx + dz * dz);
         u8 hit = 0;
 
-        if (sx < 0.0f && nx <= CANNON_WALL_WEST_X) {
-            t = (x - CANNON_WALL_WEST_X) / (x - nx);
-            hit = 1;
-        }
-        if (sz > 0.0f && nz >= CANNON_WALL_NORTH_Z) {
-            f32 tz = (CANNON_WALL_NORTH_Z - z) / (nz - z);
-            if (!hit || tz < t) {
-                t = tz;
+        if (hd >= wall) {
+            f32 ox = x - CANNON_MUZZLE_X, oz = z - CANNON_MUZZLE_Z;
+            f32 hd0 = _sqrtf(ox * ox + oz * oz);
+            t = (hd > hd0) ? (wall - hd0) / (hd - hd0) : 1.0f;
+            if (t < 0.0f) {
+                t = 0.0f;
             }
             hit = 1;
         }
-        if (sz < 0.0f && nz <= CANNON_WALL_SOUTH_Z) {
-            f32 tz = (z - CANNON_WALL_SOUTH_Z) / (z - nz);
-            if (!hit || tz < t) {
-                t = tz;
+        if (ny <= CANNON_DOCK_Y && y > CANNON_DOCK_Y && cannon_over_dock(nx, nz)) {
+            f32 td = (y - CANNON_DOCK_Y) / (y - ny);
+            if (!hit || td < t) {
+                t = td;
             }
             hit = 1;
         }
-        if (sx > 0.0f) {
-            f32 d0 = x - (CANNON_WALL_EAST_X0 + CANNON_WALL_EAST_SLOPE * (z - CANNON_WALL_EAST_Z0));
-            f32 d1 = nx - (CANNON_WALL_EAST_X0 + CANNON_WALL_EAST_SLOPE * (nz - CANNON_WALL_EAST_Z0));
-            if (d1 >= 0.0f && d0 < d1) {
-                f32 te = -d0 / (d1 - d0);
-                if (!hit || te < t) {
-                    t = te;
-                }
-                hit = 1;
-            }
-        }
-        if (ny <= CANNON_WATER_Y) {
-            f32 ty = (y - CANNON_WATER_Y) / (y - ny);
+        if (ny <= CANNON_WATER_SURFACE_Y) {
+            f32 ty = (y - CANNON_WATER_SURFACE_Y) / (y - ny);
             if (!hit || ty < t) {
                 t = ty;
             }
@@ -1001,8 +1039,18 @@ static Gfx *cannon_mark_overlay(Gfx *dl, Actor *arg1) {
         return dl;
     }
     dl = func_global_asm_806FEDB0(dl, arg1->PaaD->unk1A4);
-    gDPSetPrimColor(dl++, 0, 0, 0xFF, 0xD0, 0x00, 0xFF);
-    return displayImage(dl, 0x38, 3, 1, 0x40, 0x40, (s16)sx, (s16)sy, 0.35f, 0.35f, 0, 0.0f);
+    // A small dot: a 5x5 black square under a 3x3 yellow one, as fill rectangles.
+    gDPPipeSync(dl++);
+    gDPSetRenderMode(dl++, G_RM_NOOP, G_RM_NOOP2);
+    gDPSetCycleType(dl++, G_CYC_FILL);
+    gDPSetFillColor(dl++, 0x00010001);
+    gDPFillRectangle(dl++, (s32)sx - 2, (s32)sy - 2, (s32)sx + 2, (s32)sy + 2);
+    gDPPipeSync(dl++);
+    gDPSetFillColor(dl++, 0xFFC1FFC1);
+    gDPFillRectangle(dl++, (s32)sx - 1, (s32)sy - 1, (s32)sx + 1, (s32)sy + 1);
+    gDPPipeSync(dl++);
+    gDPSetCycleType(dl++, G_CYC_1CYCLE);
+    return dl;
 }
 
 RECOMP_PATCH void func_global_asm_806822FC(void) {
