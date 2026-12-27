@@ -247,6 +247,8 @@ extern "C" void recomp_get_lightning_frequency(uint8_t* rdram, recomp_context* c
     (void)rdram;
     _return<s32>(ctx, g_dk64_lightning == 2 ? 1 : g_dk64_lightning == 1 ? 10 : 0);
 }
+// The Gloomy Galleon cannon's wall marker (patches/sound_options_patches.c): off on the 3DS.
+extern "C" void recomp_get_cannon_wall_marker(uint8_t* rdram, recomp_context* ctx) { (void)rdram; _return(ctx, 0); }
 extern "C" void recomp_get_cutscene_bordering(uint8_t* rdram, recomp_context* ctx) { (void)rdram; _return(ctx, kCutsceneBorders); }
 extern "C" void recomp_get_mp_enabled(uint8_t* rdram, recomp_context* ctx) { (void)rdram; _return(ctx, 0); }
 
