@@ -873,6 +873,7 @@ typedef struct CannonGameAAD {
 // muzzle with the launch pitch the shot would get, and the first of the
 // walls, the dock floor or the water it meets is marked on the screen.
 extern Gfx *func_global_asm_806FEDB0(Gfx *dl, u8 arg1);
+extern Gfx *displayImage(Gfx *dl, u16 textureIndex, s32 arg3, u32 codec, s32 width, s32 height, s16 x, s16 y, f32 xScale, f32 yScale, s32 arg11, f32 arg12);
 
 #define CANNON_STEP_SCALE 0.025f
 #define CANNON_GRAVITY 2.5f
