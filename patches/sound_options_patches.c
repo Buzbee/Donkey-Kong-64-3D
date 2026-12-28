@@ -1035,7 +1035,8 @@ static Gfx *cannon_mark_overlay(Gfx *dl, Actor *arg1) {
     }
     side = px * rx + pz * rz;
     up = px * ux + py * uy + pz * uz;
-    half_h = func_global_asm_80612D1C(cc->unk28C * 0.5f) / func_global_asm_80612D10(cc->unk28C * 0.5f);
+    // The field of view is in degrees; the game's sine and cosine (80612D1C, 80612D10) take radians.
+    half_h = func_global_asm_80612D1C(cc->unk28C * 0.5f * 0.017453292f) / func_global_asm_80612D10(cc->unk28C * 0.5f * 0.017453292f);
     half_w = half_h * cc->unk280 * func_global_asm_8062A850();
     sx = 160.0f + (side / (depth * half_w)) * 160.0f;
     sy = 120.0f - (up / (depth * half_h)) * 120.0f;
