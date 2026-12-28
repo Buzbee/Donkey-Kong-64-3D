@@ -898,6 +898,8 @@ static const u32 cannon_dock_rows[42] = {0x000000,0x006F00,0x01EF00,0x05EF00,0x0
 static u8 cannon_mark_valid = 0;
 static f32 cannon_mark_x, cannon_mark_y, cannon_mark_z;
 
+extern f32 func_global_asm_8062A850(void);
+
 static f32 cannon_wall_distance(s32 yaw) {
     s32 n = (s32)(sizeof(cannon_wall_yaw) / sizeof(cannon_wall_yaw[0]));
     s32 i, y0, y1;
@@ -1004,8 +1006,10 @@ static void cannon_mark_predict(f32 x, f32 y, f32 z, s16 yaw, f32 pitch_deg) {
 // the cannon's own crosshair (texture 0x38) sits on.
 static Gfx *cannon_mark_overlay(Gfx *dl, Actor *arg1) {
     CharacterChange *cc = character_change_array;
-    f32 ex = cc->look_at_eye[0], ey = cc->look_at_eye[1], ez = cc->look_at_eye[2];
-    f32 fx = cc->look_at_at_x - ex, fy = cc->look_at_at_y - ey, fz = cc->look_at_at_z - ez;
+    // The camera the scene is drawn from: func_global_asm_8062BF24 hands the
+    // renderer unk21C..224 as the eye and unk234..23C as the target.
+    f32 ex = cc->unk21C, ey = cc->unk220, ez = cc->unk224;
+    f32 fx = cc->unk234 - ex, fy = cc->unk238 - ey, fz = cc->unk23C - ez;
     f32 px = cannon_mark_x - ex, py = cannon_mark_y - ey, pz = cannon_mark_z - ez;
     f32 flen, rx, rz, rlen, ux, uy, uz, depth, side, up, half_h, half_w, sx, sy;
 
@@ -1032,7 +1036,7 @@ static Gfx *cannon_mark_overlay(Gfx *dl, Actor *arg1) {
     side = px * rx + pz * rz;
     up = px * ux + py * uy + pz * uz;
     half_h = func_global_asm_80612D1C(cc->unk28C * 0.5f) / func_global_asm_80612D10(cc->unk28C * 0.5f);
-    half_w = half_h * cc->unk280;
+    half_w = half_h * cc->unk280 * func_global_asm_8062A850();
     sx = 160.0f + (side / (depth * half_w)) * 160.0f;
     sy = 120.0f - (up / (depth * half_h)) * 120.0f;
     if (sx < 0.0f || sx > 320.0f || sy < 0.0f || sy > 240.0f) {
