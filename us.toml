@@ -39,66 +39,6 @@ text = """{
 }"""
 before_vram = 0x80000734
 
-# Calibration log for the Gloomy Galleon cannonball (func_global_asm_806960A4
-# runs once a frame for each ball in the air). One line a frame with the
-# ball's position, speeds and heading, so a shot's real path can be compared
-# with the one the cannon reticle predicts. Temporary: removed once the
-# reticle's constants are settled.
-[[patches.hook]]
-func = "func_global_asm_806960A4"
-text = """
-#ifndef __3DS__
-    { extern void dk64_cannonball_log(uint8_t*); dk64_cannonball_log(rdram); }
-#endif
-"""
-before_vram = 0x806960A4
-
-
-[[patches.hook]]
-func = "func_global_asm_806822FC"
-text = """
-#ifndef __3DS__
-    { extern void dk64_cannon_aim_log(uint8_t*); dk64_cannon_aim_log(rdram); }
-#endif
-"""
-before_vram = 0x806822FC
-
-[[patches.hook]]
-func = "renderActor"
-text = """
-#ifndef __3DS__
-    { extern void dk64_cannon_render_log(uint8_t*, recomp_context*); dk64_cannon_render_log(rdram, ctx); }
-#endif
-"""
-before_vram = 0x806319C4
-
-[[patches.hook]]
-func = "setFlag"
-text = """
-#ifndef __3DS__
-    { extern void dk64_flag_log(uint8_t*, recomp_context*); dk64_flag_log(rdram, ctx); }
-#endif
-"""
-before_vram = 0x8073129C
-
-[[patches.hook]]
-func = "isFlagSet"
-text = """
-#ifndef __3DS__
-    { extern void dk64_flag_read_log(uint8_t*, recomp_context*); dk64_flag_read_log(rdram, ctx); }
-#endif
-"""
-before_vram = 0x8073110C
-
-[[patches.hook]]
-func = "spawnActor"
-text = """
-#ifndef __3DS__
-    { extern void dk64_spawn_log(uint8_t*, recomp_context*); dk64_spawn_log(rdram, ctx); }
-#endif
-"""
-before_vram = 0x80677FA8
-
 [[patches.hook]]
 func = "func_global_asm_8060B140"
 text = "load_dk64_overlay(ctx->r4, 0, 0);"
