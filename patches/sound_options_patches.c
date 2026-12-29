@@ -882,7 +882,6 @@ extern Gfx *displayImage(Gfx *dl, u16 textureIndex, s32 arg3, u32 codec, s32 wid
 #define CANNON_MUZZLE_Z 3022.11f
 // Logged landings: the ball stops on a dock at y~1615, splashes at y~1595.
 #define CANNON_DOCK_Y 1618.0f
-#define CANNON_WATER_SURFACE_Y 1595.0f
 #define CANNON_MAX_STEPS 600
 #define CANNON_DOCK_X0 1080.0f
 #define CANNON_DOCK_Z0 2500.0f
@@ -977,13 +976,8 @@ static void cannon_mark_predict(f32 x, f32 y, f32 z, s16 yaw, f32 pitch_deg) {
             }
             hit = 1;
         }
-        if (ny <= CANNON_WATER_SURFACE_Y) {
-            f32 ty = (y - CANNON_WATER_SURFACE_Y) / (y - ny);
-            if (!hit || ty < t) {
-                t = ty;
-            }
-            hit = 1;
-        }
+        // The water doesn't stop the ball: it keeps its course under the surface until it reaches the wall, and the
+        // explosion is there, not where it went in (logs: the same flight steps, 24 to 62 of them under the surface).
         if (hit) {
             cannon_mark_x = x + (nx - x) * t;
             cannon_mark_y = y + (ny - y) * t;
