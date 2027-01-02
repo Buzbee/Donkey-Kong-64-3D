@@ -263,9 +263,16 @@ add_custom_command(OUTPUT ${CMAKE_CURRENT_BINARY_DIR}/icon_bytes.c ${CMAKE_CURRE
 
 target_sources(DK64Recompiled PRIVATE ${CMAKE_CURRENT_BINARY_DIR}/icon_bytes.c)
 
+# A universal macOS build compiles each file for both architectures at once, and an x86-64
+# -march is an error for the arm64 half, so there it goes to the x86-64 half alone.
+set(DK64_X86_MARCH -march=nehalem)
+if(APPLE AND CMAKE_OSX_ARCHITECTURES MATCHES "arm64")
+    set(DK64_X86_MARCH "SHELL:-Xarch_x86_64 -march=nehalem")
+endif()
+
 if(CMAKE_SIZEOF_VOID_P EQUAL 8 AND CMAKE_SYSTEM_PROCESSOR MATCHES "x86_64|amd64|AMD64")
     target_compile_options(DK64Recompiled PRIVATE
-        -march=nehalem
+        "${DK64_X86_MARCH}"
         -fno-strict-aliasing
         -fms-extensions
     )
