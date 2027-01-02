@@ -387,7 +387,8 @@ jobs:
     # release.
     if: github.event_name == 'workflow_dispatch' && !inputs.windows_only
     needs: recomp
-    runs-on: macos-26
+    # An Intel runner, which builds both halves too: Apple Silicon runners often never pick the job up.
+    runs-on: macos-15-intel
     steps:
       - name: Checkout
         uses: actions/checkout@v4
