@@ -379,13 +379,9 @@ jobs:
           archive: false
           if-no-files-found: error
 
-  # Off in this fork: the job kept breaking with no change of ours, and a
-  # failed or cancelled job holds back the rolling release.
   build-macos:
+    if: github.event_name != 'workflow_dispatch' || !inputs.windows_only
     name: macOS (universal)
-    # By hand only, with windows_only unticked: a Mac runner can be a long wait, which mustn't hold back the rolling
-    # release.
-    if: github.event_name == 'workflow_dispatch' && !inputs.windows_only
     needs: recomp
     # An Intel runner, which builds both halves too: Apple Silicon runners often never pick the job up.
     runs-on: macos-15-intel
@@ -600,8 +596,13 @@ jobs:
 
   publish:
     name: Publish rolling release
-    needs: [recomp, build-windows, build-linux-x64, build-linux-arm64, build-linux-flatpak, build-3ds]
-    if: github.ref == 'refs/heads/main' && (github.event_name != 'workflow_dispatch' || !inputs.windows_only) && !failure() && !cancelled()
+    needs: [recomp, build-windows, build-linux-x64, build-linux-arm64, build-linux-flatpak, build-macos, build-3ds]
+    # The release waits for the Mac build but isn't held back by its failure: it goes out without the Mac zip.
+    if: >-
+      github.ref == 'refs/heads/main' && (github.event_name != 'workflow_dispatch' || !inputs.windows_only) && !cancelled() &&
+      needs.build-windows.result == 'success' && needs.build-linux-x64.result == 'success' &&
+      needs.build-linux-arm64.result == 'success' && needs.build-linux-flatpak.result == 'success' &&
+      needs.build-3ds.result == 'success'
     runs-on: ubuntu-latest
     steps:
       - name: Download release artifacts
