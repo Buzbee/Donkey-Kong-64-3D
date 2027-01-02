@@ -395,11 +395,6 @@ jobs:
         with:
           submodules: recursive
 
-      - name: ccache
-        uses: hendrikmuhs/ccache-action@v1.2
-        with:
-          key: ${{ github.job }}-${{ env.N64RECOMP_COMMIT }}
-
       - name: Clone deps
         # Explicit, because the default shell on the Windows runner is pwsh and
         # this step is written for bash.
@@ -413,7 +408,10 @@ jobs:
 
       - name: Homebrew Setup
         run: |
-          brew install ninja
+          # brew fails when it can't link something into its prefix, with the package installed all the same; what
+          # matters is that the tool runs.
+          command -v ninja || brew install ninja || brew link --overwrite ninja
+          ninja --version
           # These shadow the versions rt64/RmlUi expect and break the link.
           brew uninstall --ignore-dependencies libpng freetype || true
 
@@ -443,7 +441,7 @@ jobs:
 
       - name: Build DK64Recompiled
         run: |
-          cmake -DCMAKE_BUILD_TYPE=Release -DCMAKE_C_COMPILER_LAUNCHER=ccache -DCMAKE_CXX_COMPILER_LAUNCHER=ccache \
+          cmake -DCMAKE_BUILD_TYPE=Release \
             -DCMAKE_MAKE_PROGRAM=ninja -G Ninja -S . -B build-cmake \
             -DPATCHES_LD=/opt/local/bin/ld.lld-mp-18 \
             -DCMAKE_AR=/opt/local/bin/llvm-ar-mp-18 \
