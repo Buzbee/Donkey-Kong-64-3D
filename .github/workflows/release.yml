@@ -382,10 +382,12 @@ jobs:
   # Off in this fork: the job kept breaking with no change of ours, and a
   # failed or cancelled job holds back the rolling release.
   build-macos:
-    name: macOS (arm64)
-    if: false
+    name: macOS (universal)
+    # By hand only, with windows_only unticked: a Mac runner can be a long wait, which mustn't hold back the rolling
+    # release.
+    if: github.event_name == 'workflow_dispatch' && !inputs.windows_only
     needs: recomp
-    runs-on: macos-14
+    runs-on: macos-26
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -408,17 +410,9 @@ jobs:
           eval "${DEPS_FETCH}"
           eval "${DEPS_EXTRACT}"
 
-      # Submodules arrive at depth 1, so lib/vcpkg holds only the pinned commit -
-      # not the older one vcpkg.json names as its baseline. macOS is the only
-      # platform that reaches the vendored copy: Windows inherits a full
-      # VCPKG_ROOT from the VS dev prompt, and Linux resolves curl from apt.
-      - name: Fetch the vcpkg manifest baseline
-        run: git -C lib/vcpkg fetch --depth 1 origin "$(jq -r '."builtin-baseline"' vcpkg.json)"
-
       - name: Homebrew Setup
         run: |
           brew install ninja
-          arch -arm64 brew install curl
           # These shadow the versions rt64/RmlUi expect and break the link.
           brew uninstall --ignore-dependencies libpng freetype || true
 
@@ -453,20 +447,21 @@ jobs:
             -DPATCHES_LD=/opt/local/bin/ld.lld-mp-18 \
             -DCMAKE_AR=/opt/local/bin/llvm-ar-mp-18 \
             -DPATCHES_C_COMPILER=/opt/local/bin/clang-mp-18 \
-            -DCMAKE_OSX_ARCHITECTURES="arm64" \
+            -DCMAKE_OSX_ARCHITECTURES="x86_64;arm64" \
             -DCMAKE_OSX_DEPLOYMENT_TARGET="14.0" \
-            -DCURL_ROOT="$(brew --prefix curl)"
+            -DVCPKG_MANIFEST_MODE=OFF
           cmake --build build-cmake --config Release --target DK64Recompiled -j $(sysctl -n hw.ncpu)
 
       - name: Package .app
         run: |
           mv build-cmake/DK64Recompiled.app DK64Recompiled.app
-          zip -r -y "DK64Recompiled3D-macos-arm64-${{ needs.recomp.outputs.sha_short }}.zip" DK64Recompiled.app
+          lipo -info DK64Recompiled.app/Contents/MacOS/DK64Recompiled
+          zip -r -y "DK64Recompiled3D-macos-universal-${{ needs.recomp.outputs.sha_short }}.zip" DK64Recompiled.app
 
       - name: Upload release artifact
         uses: actions/upload-artifact@v7
         with:
-          path: DK64Recompiled3D-macos-arm64-${{ needs.recomp.outputs.sha_short }}.zip
+          path: DK64Recompiled3D-macos-universal-${{ needs.recomp.outputs.sha_short }}.zip
           archive: false
           if-no-files-found: error
 
