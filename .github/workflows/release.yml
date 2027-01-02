@@ -439,6 +439,13 @@ jobs:
           ./N64Recomp us.toml
           ./RSPRecomp n_aspMain.toml
 
+      # rt64's Intel shader compiler (dxc-macos) asks for a zlib that isn't on the machine; dyld takes this one from
+      # the folder the build puts on its library path.
+      - name: zlib for the shader compiler
+        run: |
+          mkdir -p lib/rt64/src/contrib/dxc/lib/x64
+          ln -sf /opt/local/lib/libz.dylib lib/rt64/src/contrib/dxc/lib/x64/libz.dylib
+
       - name: Build DK64Recompiled
         run: |
           cmake -DCMAKE_BUILD_TYPE=Release \
